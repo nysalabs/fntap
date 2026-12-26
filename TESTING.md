@@ -264,6 +264,24 @@ race 11 + HS 12 + STOP 26 + 2 стража). Стражи реального с�
 `fntap start`/`stop` без изоляции, публикация и `brew install` не
 запускались — PUB-1–PUB-4 и REL-5 ждут шаг 6а и среду Intel.
 
+Прогон шага 6а (публикация и живой путь, 26.12, `323f904`): PUB-1 — публичный
+`https://github.com/nysalabs/fntap`, тег и релиз `v0.1.0` с архивом
+`fntap-0.1.0-macos-universal.tar.gz` и `.sha256`; PUB-2 — публичный
+`https://github.com/nysalabs/homebrew-tap` с `Formula/fntap.rb`, `shasum`
+скачанного архива = `03498bf26c588c3f8722f27edaa10ae00e31323831bcee05189e33fe864fe6f4`
+= `.sha256` = пин формулы = REL-4; PUB-3 — `brew tap nysalabs/tap`,
+`brew trust nysalabs/tap`, `brew install nysalabs/tap/fntap` поставили
+`<prefix>/bin/fntap` и `<prefix>/Cellar/fntap/0.1.0/libexec/fntap-fnusage` без
+сборки, `fntap --version` → `fntap 0.1.0`, `--check` → `ready: yes`, код 0;
+PUB-4 — миграция с прежней установки: `fntap stop` вернул настройку `1`,
+снял старый агент и удалил plist и снимок, остатки
+`~/Applications/FnTap.app` и `~/.local/bin/fntap` убраны, затем `fntap start`
+напечатал `started: /opt/homebrew/bin/fntap`, `LaunchAgent:
+~/Library/LaunchAgents/dev.nysalabs.fntap.plist`, `AppleFnUsageType: 3`,
+`launchctl print` показал pid, `--check` → `ready: yes`; повторный `fntap stop`
+вернул `1`, `start` снова поставил `3` (снимок `1`); бинари Homebrew на месте.
+REL-5 (исполнение среза x86_64 на Intel) не гонялся — нет Intel-Mac.
+
 ### Решения контракта шага 2а (CT-1–CT-9 закрыты)
 
 - CT-1 (G11): канонический путь бинаря — разрешённый
@@ -313,7 +331,7 @@ race 11 + HS 12 + STOP 26 + 2 стража). Стражи реального с�
 
 | Путь | Что должно произойти | Чем проверяется | Статус |
 |---|---|---|---|
-| P9. Установка через Homebrew | `brew install nysalabs/tap/fntap` ставит бинарь и helper из релизного архива без сборки пользователем | PUB-3; состав — REL-2–REL-4, REL-6, PUB-1/PUB-2 | ждёт шаг 6а / среда: REL-2–REL-4/REL-6 ok; PUB-3 не гонялся |
+| P9. Установка через Homebrew | `brew install nysalabs/tap/fntap` ставит бинарь и helper из релизного архива без сборки пользователем | PUB-3; состав — REL-2–REL-4, REL-6, PUB-1/PUB-2 | покрыт 26.12: PUB-1–PUB-3 ok |
 | P10. Первый `fntap start` | Preflight, снимок один раз до helper, `set 3` с опросом чтения, plist валиден, агент один процесс | SS-1, SS-3, SS-4, SS-19–SS-21, HS-1–HS-9 | покрыт: SS/HS ok (`ok=68 err=0`) |
 | P11. Повторный `fntap start` | Снимок не перезаписан, `set 3` снова применён, процесс один | SS-2 | покрыт: SS-2 ok |
 | P12. `fntap stop` со снимком | Восстановление до снятия агента, агент и plist убраны, снимок удалён | STOP-1, STOP-2, STOP-11, STOP-11b, STOP-17 | покрыт: STOP ok |
@@ -322,7 +340,7 @@ race 11 + HS 12 + STOP 26 + 2 стража). Стражи реального с�
 | P15. Поиск helper и канонический путь | Порядок env→libexec→Helpers→рядом; Cellar → `<prefix>/bin/fntap` | HS-1–HS-9, HS-6c, HS-5dir | покрыт: HS ok |
 | P16. CLI прежних режимов и отказы | `--check`/`--version`/`--debug` без изменений; лишний аргумент и неизвестная команда — код 2 | CL-1–CL-4 | покрыт: C1–C5, CL-1–CL-4 ok |
 | P17. Универсальная сборка и архив | Оба бинаря arm64+x86_64; `release.sh` даёт плоский архив и `.sha256` | REL-1–REL-4, REL-6 | частично: REL-2–REL-4/REL-6 и REL-1 ok (5 прогонов); REL-5 — среда Intel |
-| P18. Живой путь после brew | `start` поднимает настоящий агент, `--check` — `ready: yes`, `stop` возвращает прежнюю настройку и не удаляет пакет | PUB-4; REL-5 — x86_64 на Intel | нужен человек: среда (шаг 6а) |
+| P18. Живой путь после brew | `start` поднимает настоящий агент, `--check` — `ready: yes`, `stop` возвращает прежнюю настройку и не удаляет пакет | PUB-4; REL-5 — x86_64 на Intel | покрыт 26.12: PUB-4 ok; REL-5 — нужен человек: среда Intel |
 | P19. Документация и граница SPI | README только brew/`start`/`stop`, scenarios S4/S7, A7/A8, workflow К4; скрипты удалены | DOC-1–DOC-3, BASE-1 | покрыт машинно: ST-1/ST-2/ST-3 ok; README — шаг 6а |
 
 ### Кейсы CLI (`tests/run.sh`)
@@ -418,10 +436,10 @@ race 11 + HS 12 + STOP 26 + 2 стража). Стражи реального с�
 | REL-4 | `.sha256` рядом с архивом | Одна строка `<64 hex>  fntap-0.1.0-macos-universal.tar.gz`; hex равен `shasum` архива и пину formula |
 | REL-5 | Срез x86_64 исполняется | Нужен человек: среда Intel-Mac |
 | REL-6 | Formula в рабочей копии tap | `ruby -c` OK; url на релиз `v0.1.0`; sha256 равна REL-4; строки `bin.install "fntap"` и `libexec.install "fntap-fnusage"` |
-| PUB-1 | `gh repo view nysalabs/fntap` | Публичный; исходники, LICENSE MIT, README; тег `v0.1.0`; релиз с ассетами архива и `.tar.gz.sha256` |
-| PUB-2 | `gh repo view nysalabs/homebrew-tap`, скачанные ассеты | Публичный; `Formula/fntap.rb`; `shasum` архива равна скачанному `.sha256`, пину formula и REL-4 |
-| PUB-3 | `brew install nysalabs/tap/fntap`, затем `--version`/`--check` | Бинарь и helper в prefix исполняемы без сборки; `--check` прежний контракт только чтением |
-| PUB-4 | Живые `start` → `--check` (`ready: yes`, код 0) → `stop` | Значение 3 при агенте; после `stop` значение вернулось к снятому до старта, агент/plist/снимок убраны, бинари Homebrew на месте. Нужен человек: среда; шагом 2 не гоняется |
+| PUB-1 | `gh repo view nysalabs/fntap` | Публичный; исходники, LICENSE MIT, README; тег `v0.1.0`; релиз с ассетами архива и `.tar.gz.sha256`. Пройдено 26.12 |
+| PUB-2 | `gh repo view nysalabs/homebrew-tap`, скачанные ассеты | Публичный; `Formula/fntap.rb`; `shasum` архива равна скачанному `.sha256`, пину formula и REL-4. Пройдено 26.12 (`03498bf2…`) |
+| PUB-3 | `brew install nysalabs/tap/fntap`, затем `--version`/`--check` | Бинарь и helper в prefix исполняемы без сборки; `--check` прежний контракт только чтением. Пройдено 26.12: `fntap 0.1.0`, `ready: yes` |
+| PUB-4 | Живые `start` → `--check` (`ready: yes`, код 0) → `stop` | Значение 3 при агенте; после `stop` значение вернулось к снятому до старта, агент/plist/снимок убраны, бинари Homebrew на месте. Пройдено 26.12 на машине владельца (миграция с прежней установки, см. абзац выше) |
 
 Английский README получает вердикт reviewer (ворота 6а) до публикации
 PUB-1–PUB-4. PUB-3/PUB-4 меняют живой Homebrew и реальный LaunchAgent —
