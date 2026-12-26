@@ -5,10 +5,10 @@ English 🇬🇧 | [Русский 🇷🇺](README.ru.md)
 [![latest release](https://img.shields.io/github/v/release/nysalabs/fntap?style=flat-square&label=release)](https://github.com/nysalabs/fntap/releases/latest)
 [![MIT license](https://img.shields.io/github/license/nysalabs/fntap?style=flat-square&label=license)](LICENSE)
 [![downloads](https://img.shields.io/github/downloads/nysalabs/fntap/total?style=flat-square&label=downloads)](https://github.com/nysalabs/fntap/releases)
-[![macOS 13+ and universal](https://img.shields.io/badge/macOS%2013%2B-universal-000000?style=flat-square&logo=apple&logoColor=white)](#limitations)
+[![macOS 13+ and universal](https://img.shields.io/badge/macOS%2013%2B-universal-000000?style=flat-square&logo=apple&logoColor=white)](#install)
 [![Homebrew tap](https://img.shields.io/badge/Homebrew-nysalabs%2Ftap-FBB040?style=flat-square&logo=homebrew&logoColor=white)](#install)
-[![Accessibility and Input Monitoring not needed](https://img.shields.io/badge/Accessibility%20%26%20Input%20Monitoring-not%20needed-success?style=flat-square)](#limitations)
-[![no network requests](https://img.shields.io/badge/network-no%20requests-success?style=flat-square)](#limitations)
+[![Accessibility and Input Monitoring not needed](https://img.shields.io/badge/Accessibility%20%26%20Input%20Monitoring-not%20needed-success?style=flat-square)](#privacy)
+[![no network requests](https://img.shields.io/badge/network-no%20requests-success?style=flat-square)](#privacy)
 
 Switch macOS keyboard layouts with one tap of the Globe (🌐 / fn) key. No wide
 input-source popup, no HUD, no delay, and the first typed character stays in the
@@ -24,13 +24,13 @@ enabled layout through the public macOS Text Input Sources API.
 | Gesture | What happens |
 |---|---|
 | One clean tap of 🌐 | Switches to the next enabled keyboard layout: no popup, no HUD, the first typed character stays in the new layout. |
-| A second clean tap within 0.40 seconds | Returns to the layout you had before the first tap; macOS starts dictation as usual. |
+| A second clean tap within 0.40 seconds | Returns to the layout you had before the first tap; with the Globe setting on 3, macOS starts dictation as usual. |
 | Hold 🌐 longer than 0.65 seconds, press another key, use a modifier, or click | Left to macOS: Fn+E, Fn+Delete, Fn+arrows and Fn+F-keys keep working as system shortcuts. |
 
-- No Accessibility or Input Monitoring permission. FnTap does not capture or
-  suppress keyboard events, never reads typed text, and makes no network
-  requests.
-- Universal binary for Apple Silicon and Intel, macOS 13 or later.
+## Privacy
+
+No Accessibility or Input Monitoring permission. FnTap does not capture or
+suppress keyboard events, never reads typed text, and makes no network requests.
 
 ## Install
 
@@ -49,7 +49,8 @@ On Homebrew 7, run `brew trust nysalabs/tap` before `brew install`.
 `fntap start` saves your current Globe setting once, sets it to
 `3 (Start Dictation - Press 🌐 Twice)` and loads a LaunchAgent. `fntap --check`
 prints `ready: yes` when everything is set up. Requirements: macOS 13+,
-Homebrew, at least two enabled keyboard layouts.
+Homebrew, at least two enabled keyboard layouts. The binary is universal for
+Apple Silicon and Intel.
 
 ## Stop
 
