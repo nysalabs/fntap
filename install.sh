@@ -1,5 +1,5 @@
 #!/bin/bash
-# Установка FnTap: сборка, ~/Applications, LaunchAgent, снимок настройки.
+# Установка FnTap: сборка, ~/Applications, LaunchAgent, снимок и запись настройки.
 #   ./install.sh              установить и запустить
 #   ./install.sh --no-build   взять готовый FnTap.app
 set -euo pipefail
@@ -89,6 +89,29 @@ if [ ! -e "${SNAP}" ]; then
   mv "${SNAP}.tmp.$$" "${SNAP}"
 fi
 
+# Выставить AppleFnUsageType=3 и проверить запись чтением — до снятия старого
+# агента и замены приложения: при ошибке старый агент и файлы не тронуты,
+# уже созданный снимок остаётся (по нему --restore-fn вернёт прежнее значение).
+WRITE_ERR="${SNAPDIR}/.defaults-write.$$"
+if ! defaults write com.apple.HIToolbox AppleFnUsageType -int 3 2>"${WRITE_ERR}"; then
+  echo "install.sh: defaults write AppleFnUsageType=3 не удался: $(cat "${WRITE_ERR}")" >&2
+  rm -f "${WRITE_ERR}"
+  exit 1
+fi
+rm -f "${WRITE_ERR}"
+VERIFY=""
+for attempt in 1 2 3 4 5; do
+  VERIFY="$(read_fn_usage)"
+  if [ "${VERIFY}" = "3" ]; then
+    break
+  fi
+  sleep 1
+done
+if [ "${VERIFY}" != "3" ]; then
+  echo "install.sh: после defaults write AppleFnUsageType=${VERIFY}, ожидалось 3; агент не заменён" >&2
+  exit 1
+fi
+
 # Снять старый экземпляр агента до замены файлов.
 if [ -e "${PLIST}" ]; then
   launchctl bootout "gui/$(id -u)" "${PLIST}" >/dev/null 2>&1 || true
@@ -157,6 +180,8 @@ echo "LaunchAgent: ${PLIST}"
 echo "симлинк: ${LINK}"
 echo "лог: ${LOG}"
 CURRENT="$(read_fn_usage)"
-if [ "${CURRENT}" != "3" ]; then
+if [ "${CURRENT}" = "3" ]; then
+  echo "AppleFnUsageType: 3"
+else
   echo "подсказка: AppleFnUsageType=${CURRENT}, нужно 3 — System Settings → Keyboard → Press 🌐 key to → Start Dictation (Press 🌐 Twice); проверка: fntap --check"
 fi

@@ -14,8 +14,10 @@ requests.
 - macOS 13 or later; tested on macOS 27.0 (26A428), Apple Silicon.
 - Xcode Command Line Tools (`swiftc`).
 - At least two enabled keyboard layouts.
-- System setting `Press 🌐 key to` set to **Start Dictation (Press 🌐 Twice)**
-  (`AppleFnUsageType = 3`). FnTap reads this setting and never changes it.
+- `install.sh` sets the system setting `Press 🌐 key to` to **Start Dictation
+  (Press 🌐 Twice)** (`AppleFnUsageType = 3`) and saves the previous value so
+  `./uninstall.sh --restore-fn` can put it back. The agent itself only reads
+  this setting.
 
 ## Install
 
@@ -28,19 +30,21 @@ fntap --check
 `install.sh` does the following:
 
 - builds `FnTap.app` unless `--no-build` is passed;
-- installs it to `~/Applications/FnTap.app`;
+- saves the current `AppleFnUsageType` value to
+  `~/Library/Application Support/FnTap/fn-usage-before` if no saved value
+  exists yet;
+- sets `AppleFnUsageType` to 3 (**Start Dictation - Press 🌐 Twice**) and
+  verifies the written value; if the write fails, the script exits with code 1
+  before installing or replacing the app;
+- installs the app to `~/Applications/FnTap.app`;
 - writes `~/Library/LaunchAgents/dev.nysalabs.fntap.plist` and starts the agent;
 - links `~/.local/bin/fntap` to the binary inside the app;
-- saves the current `AppleFnUsageType` value to
-  `~/Library/Application Support/FnTap/fn-usage-before`, without changing the
-  setting itself;
 - prints the paths and a hint if the Globe setting is not 3.
 
-Open **System Settings → Keyboard** and choose **Start Dictation (Press 🌐
-Twice)** for the Globe key, then run `fntap --check` again. It exits with code
-0 only when the setting is 3 and at least two layouts are enabled. The agent
-also re-reads the setting before every tap, so it stops switching while the
-setting is different and starts again after you change it.
+`fntap --check` exits with code 0 only when the setting is 3 and at least two
+layouts are enabled. The agent re-reads the setting before every tap, so if you
+later change the Globe setting in **System Settings → Keyboard**, the agent
+stops switching while it is different and starts again when it is 3.
 
 The agent log is at `~/Library/Logs/FnTap/agent.log`.
 
@@ -102,15 +106,17 @@ saved setting file. It leaves `AppleFnUsageType` at its current value.
 This also writes back the value saved during the first install (or deletes the
 key when it was unset). It fails with code 1 if no saved value exists. Use this
 to return macOS to the state before FnTap, including the original system
-switcher panel.
+switcher panel (`AppleFnUsageType = 1` on a typical Mac).
 
 ## How it works
 
 FnTap listens to `flagsChanged` events for the Fn key (key code 63). On a clean
 single tap it selects the next enabled layout with `TISSelectInputSource` from
 the Carbon Text Input Sources API. It reads `AppleFnUsageType` from
-`com.apple.HIToolbox` through `CFPreferences`. It never installs an event tap
-and never swallows or modifies system events.
+`com.apple.HIToolbox` through `CFPreferences` and never writes it; only
+`install.sh` sets it to 3 and `uninstall.sh --restore-fn` puts the saved value
+back. It never installs an event tap and never swallows or modifies system
+events.
 
 The system sees the same key presses it would see without FnTap. That is why
 Fn+E still opens Emoji & Symbols, Fn+Delete still sends forward delete, and the
@@ -127,7 +133,8 @@ read. There are no analytics and no network code in the project.
   needs no TCC permission.
 - **Globe Switcher** also avoids TCC, but relies on private APIs
   (`TISUpdateFnUsageType`, SkyLight focus lookup, private TSM delivery). FnTap
-  uses only public APIs and leaves the Globe setting to the user.
+  uses only public APIs; `install.sh` sets the Globe preference with `defaults`
+  and saves the previous value for rollback.
 - FnTap does not ship a menu bar app yet. It is a background LaunchAgent plus a
   small CLI.
 
