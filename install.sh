@@ -5,7 +5,9 @@
 set -euo pipefail
 
 cd "$(dirname "$0")"
-LABEL="dev.nysalabs.fntap"
+# FNTAP_LABEL — только для изолированных IT: домен launchd gui/<uid> общий
+# на пользователя и HOME его не изолирует, поэтому тестам нужен свой label.
+LABEL="${FNTAP_LABEL:-dev.nysalabs.fntap}"
 BUNDLE_ID="$LABEL"
 DEST="${HOME}/Applications/FnTap.app"
 PLIST="${HOME}/Library/LaunchAgents/${LABEL}.plist"
@@ -15,6 +17,7 @@ SNAPDIR="${HOME}/Library/Application Support/FnTap"
 SNAP="${SNAPDIR}/fn-usage-before"
 LINK="${HOME}/.local/bin/fntap"
 TARGET="${DEST}/Contents/MacOS/fntap"
+HELPER="${FNTAP_FNUSAGE_HELPER:-FnTap.app/Contents/Helpers/fntap-fnusage}"
 
 BUILD=1
 for arg in "$@"; do
@@ -41,7 +44,7 @@ bundle_id_of() {
 # Сборка или проверка готового бандла. Падение сборки — до любых правок
 # установленного агента.
 if [ "${BUILD}" = 1 ]; then
-  ./build.sh
+  BUNDLE_ID="${BUNDLE_ID}" ./build.sh
 else
   APP_ID="$(bundle_id_of "FnTap.app")"
   if [ "${APP_ID}" != "${BUNDLE_ID}" ]; then
@@ -81,6 +84,14 @@ elif [ -e "${LINK}" ]; then
   exit 1
 fi
 
+# Helper системной настройки обязателен и проверяется до снимка и любых
+# изменений: нет helper'а — ошибка, снимок не создаётся, ничего не тронуто.
+# (Переменная FNTAP_FNUSAGE_HELPER — только для изолированных IT-тестов.)
+if [ ! -x "${HELPER}" ]; then
+  echo "install.sh: helper настройки не исполняемый: ${HELPER}. Соберите ./build.sh." >&2
+  exit 1
+fi
+
 # Снимок настройки один раз: повторный install его не перезаписывает.
 mkdir -p "${SNAPDIR}"
 if [ ! -e "${SNAP}" ]; then
@@ -89,16 +100,17 @@ if [ ! -e "${SNAP}" ]; then
   mv "${SNAP}.tmp.$$" "${SNAP}"
 fi
 
-# Выставить AppleFnUsageType=3 и проверить запись чтением — до снятия старого
-# агента и замены приложения: при ошибке старый агент и файлы не тронуты,
-# уже созданный снимок остаётся (по нему --restore-fn вернёт прежнее значение).
-WRITE_ERR="${SNAPDIR}/.defaults-write.$$"
-if ! defaults write com.apple.HIToolbox AppleFnUsageType -int 3 2>"${WRITE_ERR}"; then
-  echo "install.sh: defaults write AppleFnUsageType=3 не удался: $(cat "${WRITE_ERR}")" >&2
-  rm -f "${WRITE_ERR}"
+# Выставить AppleFnUsageType=3 системным вызовом настройки (как в System
+# Settings) через helper и проверить чтением — до снятия старого агента и
+# замены приложения: при ошибке старый агент и файлы не тронуты, уже
+# созданный снимок остаётся (по нему --restore-fn вернёт прежнее значение).
+HELPER_ERR="${SNAPDIR}/.fnusage-helper.$$"
+if ! "${HELPER}" set 3 2>"${HELPER_ERR}"; then
+  echo "install.sh: helper не выставил AppleFnUsageType=3: $(cat "${HELPER_ERR}")" >&2
+  rm -f "${HELPER_ERR}"
   exit 1
 fi
-rm -f "${WRITE_ERR}"
+rm -f "${HELPER_ERR}"
 VERIFY=""
 for attempt in 1 2 3 4 5; do
   VERIFY="$(read_fn_usage)"
@@ -108,7 +120,7 @@ for attempt in 1 2 3 4 5; do
   sleep 1
 done
 if [ "${VERIFY}" != "3" ]; then
-  echo "install.sh: после defaults write AppleFnUsageType=${VERIFY}, ожидалось 3; агент не заменён" >&2
+  echo "install.sh: после helper AppleFnUsageType=${VERIFY}, ожидалось 3; агент не заменён" >&2
   exit 1
 fi
 

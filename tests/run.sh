@@ -7,6 +7,7 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$(pwd)"
 BIN="$ROOT/FnTap.app/Contents/MacOS/fntap"
+HELPER_BIN="$ROOT/FnTap.app/Contents/Helpers/fntap-fnusage"
 OK=0
 ERR=0
 
@@ -21,12 +22,12 @@ report_err() { printf '%s err %s\n' "$1" "$2"; ERR=$((ERR + 1)); }
 # Дедлайн swiftc — общий хелпер scripts/swiftc_deadline.sh (как в build.sh).
 . ./scripts/swiftc_deadline.sh
 
-# IT-1: сборка.
-if ./build.sh >"$TMP/build.log" 2>&1 && [ -x "$BIN" ]; then
+# IT-1: сборка (агент и helper настройки).
+if ./build.sh >"$TMP/build.log" 2>&1 && [ -x "$BIN" ] && [ -x "$HELPER_BIN" ]; then
   report_ok IT-1
 else
   cat "$TMP/build.log" >&2
-  report_err IT-1 "build.sh failed or FnTap.app missing"
+  report_err IT-1 "build.sh failed or FnTap.app/helper missing"
 fi
 
 # TD-1…TD-8: юнит TapDecider.
@@ -57,7 +58,7 @@ fi
 
 # C1…C5: CLI.
 if [ ! -x "$BIN" ]; then
-  for c in C1 C2 C3 C4 C5; do report_err "$c" "binary missing"; done
+  for c in C1 C2 C3 C4 C5 C6; do report_err "$c" "binary missing"; done
 else
   OUT="$("$BIN" --version 2>"$TMP/c1.err")"; RC=$?
   if [ "$RC" -eq 0 ] && [ "$OUT" = "fntap 0.1.0" ]; then
@@ -162,21 +163,63 @@ else
   else
     report_err C5 "foreground agent exited early or no debug stderr"
   fi
+
+  # C6: CLI helper'а настройки только на отказных путях: валидный set здесь
+  # не запускается (SPI на реальной системе зовёт лишь install/uninstall).
+  C6_OK=1
+  if [ ! -x "$HELPER_BIN" ]; then
+    C6_OK=0
+  else
+    c6_expect2() {
+      "$HELPER_BIN" "$@" >"$TMP/c6.out" 2>"$TMP/c6.err"; local rc=$?
+      [ "$rc" -eq 2 ] || C6_OK=0
+      [ -s "$TMP/c6.err" ] || C6_OK=0
+    }
+    c6_expect2
+    c6_expect2 set
+    c6_expect2 set 4
+    c6_expect2 set abc
+    c6_expect2 set 3 extra
+    "$HELPER_BIN" --help >"$TMP/c6.help" 2>"$TMP/c6.err"; RC=$?
+    [ "$RC" -eq 0 ] || C6_OK=0
+    grep -q 'set <0|1|2|3>' "$TMP/c6.help" || C6_OK=0
+    "$HELPER_BIN" -h >"$TMP/c6.h" 2>/dev/null; RC=$?
+    [ "$RC" -eq 0 ] || C6_OK=0
+    cmp -s "$TMP/c6.help" "$TMP/c6.h" || C6_OK=0
+  fi
+  if [ "$C6_OK" -eq 1 ]; then
+    report_ok C6
+  else
+    report_err C6 "helper CLI invalid-args/help contract broken"
+  fi
 fi
 
 # ST-1…ST-3: статика и документы. Паттерны запретов живут только здесь,
 # в tests/, чтобы сам поиск не краснел по своим строкам в корне.
-PAT_PRIV='TISUpdateFnUsageType|SkyLight|_Invalidate'
+# ST-1: SPI настройки разрешён только в tools/fnusage.c (решение владельца);
+# в агенте (src/, бинарь MacOS/fntap) и shell-скриптах его быть не должно.
+PAT_PRIV='TISUpdateFnUsageType|TISGetFnUsageType|SkyLight|_Invalidate'
 PAT_NET='URLSession|NWConnection|socket\('
-if [ -d src ] && [ "$(rg -n "$PAT_PRIV" src scripts ./*.sh 2>/dev/null | wc -l | tr -d ' ')" = 0 ]; then
+ST1_OK=1
+[ -d src ] || ST1_OK=0
+[ "$(rg -n "$PAT_PRIV" src scripts ./*.sh 2>/dev/null | wc -l | tr -d ' ')" = 0 ] || ST1_OK=0
+if [ -x "$BIN" ]; then
+  if nm -u "$BIN" 2>/dev/null | grep -qE "$PAT_PRIV"; then ST1_OK=0; fi
+else
+  ST1_OK=0
+fi
+TREE_HITS="$(rg -n "$PAT_PRIV" --glob '!.git/**' --glob '!build/**' --glob '!FnTap.app/**' . 2>/dev/null | grep -vE '^\./(tools/fnusage\.c|tests/run\.sh|TESTING\.md|README\.md|scenarios\.md|workflow\.md|tests/plans/)' || true)"
+[ -z "$TREE_HITS" ] || ST1_OK=0
+if [ "$ST1_OK" -eq 1 ]; then
   report_ok ST-1
 else
-  report_err ST-1 "private API symbol found or src missing"
+  report_err ST-1 "private API symbol outside tools/fnusage.c or in agent binary"
+  printf '%s\n' "$TREE_HITS" >&2
 fi
 ST2_HITS="$(rg -n "$PAT_NET" src 2>/dev/null | wc -l | tr -d ' ')"
 # Личный путь ловим без литерала в самом файле: префикс собран из двух кусков.
 ST2_PAT="/Us"'ers/[a-zA-Z]+'
-ST2_PATHS="$(rg -in "$ST2_PAT" src scripts ./*.sh README.md TESTING.md scenarios.md workflow.md tests/plans tests/tap_decider_tests.swift tests/layouts_probe.swift tests/run.sh 2>/dev/null | wc -l | tr -d ' ')"
+ST2_PATHS="$(rg -in "$ST2_PAT" src scripts tools ./*.sh README.md TESTING.md scenarios.md workflow.md tests/plans tests/tap_decider_tests.swift tests/layouts_probe.swift tests/it_driver.sh tests/run.sh 2>/dev/null | wc -l | tr -d ' ')"
 if [ -d src ] && [ "$ST2_HITS" = 0 ] && [ "$ST2_PATHS" = 0 ]; then
   report_ok ST-2
 else

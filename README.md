@@ -5,9 +5,11 @@ the Globe/Fn key (🌐) without the wide system switcher panel. Fn+E, Fn+Delete,
 Fn+arrow keys, Fn+F-keys and double-tap dictation keep working as system
 shortcuts.
 
-It uses public macOS APIs only. It does not request Accessibility or Input
-Monitoring, does not capture or suppress keyboard events, and makes no network
-requests.
+The agent uses public macOS APIs only. It does not request Accessibility or
+Input Monitoring, does not capture or suppress keyboard events, and makes no
+network requests. The installer and uninstaller use one Carbon system call,
+`TISUpdateFnUsageType`, to apply or restore the Globe preference the same way
+Keyboard Settings does; the running agent never calls it.
 
 ## Requirements
 
@@ -15,9 +17,11 @@ requests.
 - Xcode Command Line Tools (`swiftc`).
 - At least two enabled keyboard layouts.
 - `install.sh` sets the system setting `Press 🌐 key to` to **Start Dictation
-  (Press 🌐 Twice)** (`AppleFnUsageType = 3`) and saves the previous value so
-  `./uninstall.sh --restore-fn` can put it back. The agent itself only reads
-  this setting.
+  (Press 🌐 Twice)** (`AppleFnUsageType = 3`) through the helper
+  `fntap-fnusage` (the same `TISUpdateFnUsageType` call Keyboard Settings uses,
+  so running system components pick it up immediately and the dictation
+  shortcut is enabled). The previous value is saved so `./uninstall.sh
+  --restore-fn` can put it back. The agent itself only reads this setting.
 
 ## Install
 
@@ -33,9 +37,11 @@ fntap --check
 - saves the current `AppleFnUsageType` value to
   `~/Library/Application Support/FnTap/fn-usage-before` if no saved value
   exists yet;
-- sets `AppleFnUsageType` to 3 (**Start Dictation - Press 🌐 Twice**) and
-  verifies the written value; if the write fails, the script exits with code 1
-  before installing or replacing the app;
+- sets `AppleFnUsageType` to 3 (**Start Dictation - Press 🌐 Twice**) via
+  `FnTap.app/Contents/Helpers/fntap-fnusage set 3` (`TISUpdateFnUsageType`,
+  which also refreshes macOS's cached value and enables the dictation
+  shortcut) and verifies the written value; if the call or the check fails, the
+  script exits with code 1 before installing or replacing the app;
 - installs the app to `~/Applications/FnTap.app`;
 - writes `~/Library/LaunchAgents/dev.nysalabs.fntap.plist` and starts the agent;
 - links `~/.local/bin/fntap` to the binary inside the app;
@@ -103,20 +109,23 @@ saved setting file. It leaves `AppleFnUsageType` at its current value.
 ./uninstall.sh --restore-fn
 ```
 
-This also writes back the value saved during the first install (or deletes the
-key when it was unset). It fails with code 1 if no saved value exists. Use this
-to return macOS to the state before FnTap, including the original system
-switcher panel (`AppleFnUsageType = 1` on a typical Mac).
+This also writes back the value saved during the first install through the
+same helper (or deletes the key when it was unset). It fails with code 1 if no
+saved value exists. Use this to return macOS to the state before FnTap,
+including the original system switcher panel (`AppleFnUsageType = 1` on a
+typical Mac).
 
 ## How it works
 
 FnTap listens to `flagsChanged` events for the Fn key (key code 63). On a clean
 single tap it selects the next enabled layout with `TISSelectInputSource` from
 the Carbon Text Input Sources API. It reads `AppleFnUsageType` from
-`com.apple.HIToolbox` through `CFPreferences` and never writes it; only
-`install.sh` sets it to 3 and `uninstall.sh --restore-fn` puts the saved value
-back. It never installs an event tap and never swallows or modifies system
-events.
+`com.apple.HIToolbox` through `CFPreferences` and never writes it; only the
+installer helper `fntap-fnusage` sets it to 3 (`TISUpdateFnUsageType`) and
+`uninstall.sh --restore-fn` puts the saved value back. Writing the preference
+alone is not enough: macOS caches it in running components and updates its
+dictation shortcut only inside that call. The agent never installs an event tap
+and never swallows or modifies system events.
 
 The system sees the same key presses it would see without FnTap. That is why
 Fn+E still opens Emoji & Symbols, Fn+Delete still sends forward delete, and the
@@ -131,10 +140,11 @@ read. There are no analytics and no network code in the project.
   and intercepts the Globe key on key-down. That breaks Globe combinations such
   as Fn+E. Its release binaries are not notarized. FnTap listens passively and
   needs no TCC permission.
-- **Globe Switcher** also avoids TCC, but relies on private APIs
-  (`TISUpdateFnUsageType`, SkyLight focus lookup, private TSM delivery). FnTap
-  uses only public APIs; `install.sh` sets the Globe preference with `defaults`
-  and saves the previous value for rollback.
+- **Globe Switcher** also avoids TCC, but relies on private APIs at runtime
+  (`TISUpdateFnUsageType`, SkyLight focus lookup, private TSM delivery). FnTap's
+  running agent uses only public APIs; the only SPI in the project is
+  `TISUpdateFnUsageType` in the installer helper `fntap-fnusage`, used to apply
+  and restore the Globe preference from `install.sh`/`uninstall.sh`.
 - FnTap does not ship a menu bar app yet. It is a background LaunchAgent plus a
   small CLI.
 
@@ -157,9 +167,9 @@ read. There are no analytics and no network code in the project.
 ./tests/run.sh
 ```
 
-`tests/run.sh` covers the tap state machine, the CLI contract and static checks.
-The integration paths that require a physical Globe key are listed in
-`TESTING.md`.
+`tests/run.sh` covers the tap state machine, the CLI contract, the
+`fntap-fnusage` helper CLI and static checks. The integration paths that
+require a physical Globe key are listed in `TESTING.md`.
 
 ## License
 

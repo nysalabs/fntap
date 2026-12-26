@@ -15,16 +15,21 @@ SWIFTC_TIMEOUT="${SWIFTC_TIMEOUT:-300}"
 
 mkdir -p build
 TMP_BIN="build/fntap.tmp.$$"
-trap 'rm -f "build/fntap.tmp.$$"' EXIT
+TMP_HELPER="build/fntap-fnusage.tmp.$$"
+trap 'rm -f "build/fntap.tmp.$$" "build/fntap-fnusage.tmp.$$"' EXIT
 swiftc_with_deadline "$SWIFTC_TIMEOUT" swiftc -O \
   -target "${ARCH}-apple-macos${MIN_MACOS}" -o "$TMP_BIN" src/*.swift
 mv "$TMP_BIN" build/fntap
+clang -O2 -target "${ARCH}-apple-macos${MIN_MACOS}" -o "$TMP_HELPER" \
+  tools/fnusage.c -framework Carbon -framework CoreFoundation
+mv "$TMP_HELPER" build/fntap-fnusage
 trap - EXIT
 
 rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Helpers"
 cp build/fntap "$APP/Contents/MacOS/fntap"
-chmod +x "$APP/Contents/MacOS/fntap"
+cp build/fntap-fnusage "$APP/Contents/Helpers/fntap-fnusage"
+chmod +x "$APP/Contents/MacOS/fntap" "$APP/Contents/Helpers/fntap-fnusage"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -45,5 +50,9 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
+# Helper в Contents/Helpers deep-подпись сама не подхватывает — подписываем
+# его отдельно, затем весь бандл, и проверяем строгой верификацией.
+codesign --force --sign - "$APP/Contents/Helpers/fntap-fnusage" >/dev/null 2>&1 || true
 codesign --force --deep --sign - "$APP" >/dev/null 2>&1 || true
+codesign --verify --deep --strict "$APP"
 echo "собрано: $(pwd)/${APP}"
