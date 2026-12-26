@@ -80,6 +80,12 @@ Use 3 to switch layouts without the panel and keep dictation on a double tap.
 An unknown option or an extra argument prints an error to stderr, exits with
 code 2 and does not start the agent.
 
+Do not run `fntap` or `fntap --debug` while the LaunchAgent is loaded: two
+agents would both react to the same tap. To debug, stop the job first
+(`launchctl bootout gui/$(id -u)/dev.nysalabs.fntap`), run `fntap --debug`,
+then load it again (`launchctl bootstrap gui/$(id -u)
+~/Library/LaunchAgents/dev.nysalabs.fntap.plist`).
+
 ## Uninstall and rollback
 
 ```bash
