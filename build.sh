@@ -1,29 +1,44 @@
 #!/bin/bash
-# Сборка FnTap.app: swiftc без Xcode, затем бандл и ad-hoc подпись.
-#   ./build.sh   -> FnTap.app в корне репозитория
+# Универсальная сборка FnTap: агент и helper для arm64 и x86_64 (macOS 13),
+# соединение lipo в build/fntap и build/fntap-fnusage, ad-hoc подпись,
+# бандл FnTap.app из универсальных бинарей.
+#   ./build.sh   -> build/fntap, build/fntap-fnusage, FnTap.app в корне
 set -euo pipefail
 
 cd "$(dirname "$0")"
 APP="FnTap.app"
 MIN_MACOS="13.0"
 BUNDLE_ID="${BUNDLE_ID:-dev.nysalabs.fntap}"
-ARCH="$(uname -m)"
 
 # Дедлайн swiftc — общий хелпер scripts/swiftc_deadline.sh.
 SWIFTC_TIMEOUT="${SWIFTC_TIMEOUT:-300}"
 . ./scripts/swiftc_deadline.sh
 
 mkdir -p build
-TMP_BIN="build/fntap.tmp.$$"
-TMP_HELPER="build/fntap-fnusage.tmp.$$"
-trap 'rm -f "build/fntap.tmp.$$" "build/fntap-fnusage.tmp.$$"' EXIT
-swiftc_with_deadline "$SWIFTC_TIMEOUT" swiftc -O \
-  -target "${ARCH}-apple-macos${MIN_MACOS}" -o "$TMP_BIN" src/*.swift
-mv "$TMP_BIN" build/fntap
-clang -O2 -target "${ARCH}-apple-macos${MIN_MACOS}" -o "$TMP_HELPER" \
-  tools/fnusage.c -framework Carbon -framework CoreFoundation
-mv "$TMP_HELPER" build/fntap-fnusage
+TMPD="build/.tmp.$$"
+mkdir -p "$TMPD"
+trap 'rm -rf "$TMPD"' EXIT
+
+build_arch() {
+  local arch="$1"
+  swiftc_with_deadline "$SWIFTC_TIMEOUT" swiftc -O \
+    -target "${arch}-apple-macos${MIN_MACOS}" -o "$TMPD/fntap-${arch}" src/*.swift
+  clang -O2 -target "${arch}-apple-macos${MIN_MACOS}" -o "$TMPD/fntap-fnusage-${arch}" \
+    tools/fnusage.c -framework Carbon -framework CoreFoundation
+}
+
+for arch in arm64 x86_64; do
+  build_arch "$arch"
+done
+
+lipo -create "$TMPD/fntap-arm64" "$TMPD/fntap-x86_64" -output build/fntap
+lipo -create "$TMPD/fntap-fnusage-arm64" "$TMPD/fntap-fnusage-x86_64" -output build/fntap-fnusage
+rm -rf "$TMPD"
 trap - EXIT
+
+chmod +x build/fntap build/fntap-fnusage
+codesign --force --sign - build/fntap >/dev/null 2>&1
+codesign --force --sign - build/fntap-fnusage >/dev/null 2>&1
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Helpers"

@@ -7,45 +7,52 @@ shortcuts.
 
 The agent uses public macOS APIs only. It does not request Accessibility or
 Input Monitoring, does not capture or suppress keyboard events, and makes no
-network requests. The installer and uninstaller use one Carbon system call,
-`TISUpdateFnUsageType`, to apply or restore the Globe preference the same way
-Keyboard Settings does; the running agent never calls it.
+network requests. One helper binary, `fntap-fnusage`, applies or restores the
+Globe preference with the same Carbon call (`TISUpdateFnUsageType`) that
+Keyboard Settings uses; the running agent never calls it and only reads the
+setting.
 
 ## Requirements
 
-- macOS 13 or later; tested on macOS 27.0 (26A428), Apple Silicon.
-- Xcode Command Line Tools (`swiftc`).
+- macOS 13 or later (universal binary for Apple Silicon and Intel).
+- [Homebrew](https://brew.sh).
 - At least two enabled keyboard layouts.
-- `install.sh` sets the system setting `Press 🌐 key to` to **Start Dictation
-  (Press 🌐 Twice)** (`AppleFnUsageType = 3`) through the helper
-  `fntap-fnusage` (the same `TISUpdateFnUsageType` call Keyboard Settings uses,
-  so running system components pick it up immediately and the dictation
-  shortcut is enabled). The previous value is saved so `./uninstall.sh
-  --restore-fn` can put it back. The agent itself only reads this setting.
 
 ## Install
 
 ```bash
-./build.sh
-./install.sh
+brew tap nysalabs/tap
+brew trust nysalabs/tap
+brew install nysalabs/tap/fntap
+fntap start
 fntap --check
 ```
 
-`install.sh` does the following:
+`brew tap` registers this project's Homebrew tap (a repository of Homebrew
+formulae). On Homebrew 7, trust the tap first with `brew trust nysalabs/tap`,
+then install with `brew install nysalabs/tap/fntap`. The formula installs the
+`fntap` binary into `bin` and the `fntap-fnusage` helper into `libexec` from a
+published release archive; no compiler is needed.
 
-- builds `FnTap.app` unless `--no-build` is passed;
-- saves the current `AppleFnUsageType` value to
-  `~/Library/Application Support/FnTap/fn-usage-before` if no saved value
-  exists yet;
-- sets `AppleFnUsageType` to 3 (**Start Dictation - Press 🌐 Twice**) via
-  `FnTap.app/Contents/Helpers/fntap-fnusage set 3` (`TISUpdateFnUsageType`,
-  which also refreshes macOS's cached value and enables the dictation
-  shortcut) and verifies the written value; if the call or the check fails, the
-  script exits with code 1 before installing or replacing the app;
-- installs the app to `~/Applications/FnTap.app`;
-- writes `~/Library/LaunchAgents/dev.nysalabs.fntap.plist` and starts the agent;
-- links `~/.local/bin/fntap` to the binary inside the app;
-- prints the paths and a hint if the Globe setting is not 3.
+`fntap start` does the following:
+
+- finds the helper next to the installed binary (`libexec`, or the bundle
+  `Helpers` folder when running from `FnTap.app`);
+- saves the current `AppleFnUsageType` value once to
+  `~/Library/Application Support/FnTap/fn-usage-before` (the string `unset`
+  when the key is absent); a repeated `start` never overwrites this snapshot;
+- sets `AppleFnUsageType` to 3 (**Start Dictation - Press 🌐 Twice**) through
+  the helper and verifies the written value by reading it back; if the helper
+  or the check fails, `start` exits with code 1 and the already running agent
+  is left untouched;
+- writes `~/Library/LaunchAgents/dev.nysalabs.fntap.plist` (label
+  `dev.nysalabs.fntap`, `RunAtLoad` and `KeepAlive` enabled) and loads it, so
+  exactly one agent process runs;
+- prints `started: <path>`, `LaunchAgent: <plist path>` and
+  `AppleFnUsageType: 3`.
+
+The plist points at the stable Homebrew path `<prefix>/bin/fntap`, so the
+agent keeps working after `brew upgrade fntap`.
 
 `fntap --check` exits with code 0 only when the setting is 3 and at least two
 layouts are enabled. The agent re-reads the setting before every tap, so if you
@@ -53,6 +60,26 @@ later change the Globe setting in **System Settings → Keyboard**, the agent
 stops switching while it is different and starts again when it is 3.
 
 The agent log is at `~/Library/Logs/FnTap/agent.log`.
+
+## Stop and uninstall
+
+```bash
+fntap stop
+brew uninstall fntap
+```
+
+`fntap stop` first restores the Globe setting saved by `start`: a numeric
+snapshot value is written back through the helper, an `unset` snapshot deletes
+the key again. Only then does it unload the LaunchAgent and remove the plist
+and the snapshot file. It prints `stopped: dev.nysalabs.fntap` and
+`AppleFnUsageType: <value|unset>`. When there is no snapshot but an agent or
+plist is present, the setting is left alone and the second line is
+`AppleFnUsageType: unchanged`; when FnTap is not running at all, `stop` prints
+`not running`. Running `fntap stop` again is harmless.
+
+`fntap stop` does not remove the Homebrew package, the log, or leftovers of
+older installations. Run `fntap stop` first, then `brew uninstall fntap` to
+remove the binaries.
 
 ## What it does
 
@@ -81,39 +108,46 @@ Use 3 to switch layouts without the panel and keep dictation on a double tap.
 
 | Command | Result |
 |---|---|
+| `fntap start` | save the current Globe setting once, set it to 3 via the helper, load the LaunchAgent; code 0 on success, 1 on failure |
+| `fntap stop` | restore the saved setting, unload the agent, remove plist and snapshot; prints `not running` when nothing is installed |
 | `fntap` | runs the agent in the foreground |
 | `fntap --debug` | runs the agent and prints events and decisions to stderr |
 | `fntap --check` | prints layouts, current layout, `AppleFnUsageType`, required value and readiness; exits 0 when ready, 1 otherwise; changes nothing |
 | `fntap --version` | prints `fntap 0.1.0` |
 | `fntap --help`, `-h` | prints usage |
 
-An unknown option or an extra argument prints an error to stderr, exits with
-code 2 and does not start the agent.
+An unknown option, an unknown subcommand or an extra argument prints an error
+to stderr, exits with code 2 and does not start the agent.
 
 Do not run `fntap` or `fntap --debug` while the LaunchAgent is loaded: two
-agents would both react to the same tap. To debug, stop the job first
-(`launchctl bootout gui/$(id -u)/dev.nysalabs.fntap`), run `fntap --debug`,
-then load it again (`launchctl bootstrap gui/$(id -u)
-~/Library/LaunchAgents/dev.nysalabs.fntap.plist`).
+agents would both react to the same tap. To debug, stop the agent first
+(`fntap stop`), run `fntap --debug`, then start it again (`fntap start`).
 
-## Uninstall and rollback
+## Migrating from the old shell scripts
 
-```bash
-./uninstall.sh
-```
+Installations before the Homebrew release used the project's old shell scripts
+(`install.sh` / `uninstall.sh`), which put a copy of the app in
+`~/Applications/FnTap.app` and a symlink at `~/.local/bin/fntap`. If such an
+installation is still active, migrate in this order:
 
-This stops the LaunchAgent and removes the plist, the app, the symlink and the
-saved setting file. It leaves `AppleFnUsageType` at its current value.
+1. Run the old uninstaller with restore while the old installation is still in
+   place, so the Globe setting returns to its pre-FnTap value:
 
-```bash
-./uninstall.sh --restore-fn
-```
+   ```bash
+   ./uninstall.sh --restore-fn
+   ```
 
-This also writes back the value saved during the first install through the
-same helper (or deletes the key when it was unset). It fails with code 1 if no
-saved value exists. Use this to return macOS to the state before FnTap,
-including the original system switcher panel (`AppleFnUsageType = 1` on a
-typical Mac).
+2. Install the Homebrew build and start it:
+
+   ```bash
+   brew tap nysalabs/tap
+   brew trust nysalabs/tap
+   brew install nysalabs/tap/fntap
+   fntap start
+   ```
+
+3. Remove any leftovers by hand if they remain:
+   `~/Applications/FnTap.app` and `~/.local/bin/fntap`.
 
 ## How it works
 
@@ -121,11 +155,11 @@ FnTap listens to `flagsChanged` events for the Fn key (key code 63). On a clean
 single tap it selects the next enabled layout with `TISSelectInputSource` from
 the Carbon Text Input Sources API. It reads `AppleFnUsageType` from
 `com.apple.HIToolbox` through `CFPreferences` and never writes it; only the
-installer helper `fntap-fnusage` sets it to 3 (`TISUpdateFnUsageType`) and
-`uninstall.sh --restore-fn` puts the saved value back. Writing the preference
-alone is not enough: macOS caches it in running components and updates its
-dictation shortcut only inside that call. The agent never installs an event tap
-and never swallows or modifies system events.
+`fntap-fnusage` helper writes it (`fntap start` sets 3, `fntap stop` restores
+the snapshot). Writing the preference alone is not enough: macOS caches it in
+running components and updates its dictation shortcut only inside that call.
+The agent never installs an event tap and never swallows or modifies system
+events.
 
 The system sees the same key presses it would see without FnTap. That is why
 Fn+E still opens Emoji & Symbols, Fn+Delete still sends forward delete, and the
@@ -143,10 +177,8 @@ read. There are no analytics and no network code in the project.
 - **Globe Switcher** also avoids TCC, but relies on private APIs at runtime
   (`TISUpdateFnUsageType`, SkyLight focus lookup, private TSM delivery). FnTap's
   running agent uses only public APIs; the only SPI in the project is
-  `TISUpdateFnUsageType` in the installer helper `fntap-fnusage`, used to apply
-  and restore the Globe preference from `install.sh`/`uninstall.sh`.
-- FnTap does not ship a menu bar app yet. It is a background LaunchAgent plus a
-  small CLI.
+  `TISUpdateFnUsageType` in the separate `fntap-fnusage` helper, used by
+  `fntap start` and `fntap stop` only.
 
 ## Limitations
 
@@ -155,21 +187,38 @@ read. There are no analytics and no network code in the project.
   agent; in those places nothing happens.
 - If dictation is disabled or has no permission, a double tap still restores
   the layout, but macOS will not start dictation.
-- Tested only on macOS 27.0. The `AppleFnUsageType` behavior may differ on
-  older releases.
-- The build produces a binary for the current architecture. There is no
-  universal build yet.
+- Tested on macOS 27.0, Apple Silicon. The `AppleFnUsageType` behavior may
+  differ on older releases.
 
 ## Development
+
+Building from source needs the Xcode Command Line Tools (`swiftc`, `clang`).
 
 ```bash
 ./build.sh
 ./tests/run.sh
+./tests/it_driver.sh
 ```
 
-`tests/run.sh` covers the tap state machine, the CLI contract, the
-`fntap-fnusage` helper CLI and static checks. The integration paths that
-require a physical Globe key are listed in `TESTING.md`.
+`./build.sh` compiles `fntap` and `fntap-fnusage` for arm64 and x86_64
+(macOS 13+), joins them with `lipo` into the universal `build/fntap` and
+`build/fntap-fnusage`, signs both ad-hoc, and assembles `FnTap.app` from them.
+
+```bash
+./scripts/release.sh
+```
+
+`./scripts/release.sh` runs the build and creates the release artifacts in
+`build/dist/` (git-ignored): the flat archive
+`fntap-0.1.0-macos-universal.tar.gz` containing exactly the two executables
+`fntap` and `fntap-fnusage`, its `.sha256` in `shasum` format
+(`<hex>  <file name>`), and a draft Homebrew formula at
+`build/dist/homebrew-tap/Formula/fntap.rb` pinned to that archive. The script
+prints the archive's sha256 hex to stdout. `tests/run.sh` covers the tap state
+machine, the CLI contract, the helper CLI, the universal build and release
+archive, and static checks. `tests/it_driver.sh` runs the isolated
+`start`/`stop` integration cases against stubbed `defaults`/`launchctl`. The
+integration paths that require a physical Globe key are listed in `TESTING.md`.
 
 ## License
 

@@ -1,6 +1,6 @@
 // Включённые клавиатурные раскладки через публичный Text Input Sources API
 // и чтение системной настройки Globe-клавиши. Агент только читает настройку;
-// значение пишут install.sh (3) и uninstall.sh --restore-fn (снимок).
+// значение меняют команды start (3) и stop (снимок) через helper.
 
 import Carbon
 import Foundation

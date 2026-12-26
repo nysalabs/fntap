@@ -204,9 +204,9 @@ hint: <путь в System Settings>   (только когда ready: no)
 
 | ID | Проверка | Тип |
 |---|---|---|
-| ST-1 | SPI настройки — только в `tools/fnusage.c` (решение владельца 2026-12-26): в `src/ scripts/ *.sh` символов `TISUpdateFnUsageType|TISGetFnUsageType|SkyLight|_Invalidate` нет; в бинаре агента `nm -u FnTap.app/Contents/MacOS/fntap` их нет; по дереву литерал встречается только в `tools/fnusage.c` и документах/тестах (`tests/run.sh`, этот файл, README, scenarios, workflow, plans) | машинно |
-| ST-2 | Нет сети: `rg -n 'URLSession|NWConnection|socket\(' src/` пуст; нет личных путей (с учётом регистра, шаблон собирается в `tests/run.sh` без литерала): по `src/ scripts/ tools/ *.sh README.md TESTING.md scenarios.md workflow.md tests/plans/ tests/*_tests.swift tests/layouts_probe.swift tests/it_driver.sh tests/run.sh` пуст | машинно |
-| ST-3 | `LICENSE` (MIT), `README.md` (установка, настройка, удаление, откат `--restore-fn`, отличия от QuietGlobe/Globe Switcher), `bugs.md`, `scenarios.md`, `workflow.md`, этот `TESTING.md` заполнены; `git log --oneline -1` в `apps/fntap` есть, `git status --short` чист | машинно |
+| ST-1 | SPI настройки — только в `tools/fnusage.c` (решение владельца 2026-12-26): в `src/ scripts/ *.sh` символов `TISUpdateFnUsageType|TISGetFnUsageType|SkyLight|_Invalidate` нет; в бинаре агента `nm -u FnTap.app/Contents/MacOS/fntap` их нет; по дереву литерал встречается только в `tools/fnusage.c` и документах/тестах (`tests/run.sh`, этот файл, README, scenarios, workflow, bugs.md, plans; BASE-1 26.12) | машинно |
+| ST-2 | Нет сети: `rg -n 'URLSession|NWConnection|socket\(' src/` пуст; нет личных путей (с учётом регистра, шаблон собирается в `tests/run.sh` без литерала): по `src/ scripts/ tools/ *.sh README.md TESTING.md scenarios.md workflow.md bugs.md tests/plans/ tests/*_tests.swift tests/layouts_probe.swift tests/it_driver.sh tests/it_ss.sh tests/it_race.sh tests/it_hs.sh tests/it_stop.sh tests/lib.sh tests/run.sh` пуст | машинно |
+| ST-3 | `LICENSE` (MIT), `scripts/release.sh` есть, `install.sh`/`uninstall.sh` отсутствуют; `README.md` (английский) описывает установку через Homebrew (`brew tap`/`brew install nysalabs/tap/fntap`), `fntap start`/`stop`/`--check`, `brew uninstall fntap`, миграцию с прежних скриптов, отличия от QuietGlobe/Globe Switcher), `bugs.md`, `scenarios.md`, `workflow.md`, этот `TESTING.md` заполнены; `git log --oneline -1` в `apps/fntap` есть, `git status --short` чист | машинно |
 
 ## Что машинно, что — нажатия владельца
 

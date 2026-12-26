@@ -20,9 +20,11 @@ func writeStderr(_ text: String) {
 }
 
 let helpText = """
-usage: fntap [--help|-h|--version|--check|--debug]
+usage: fntap [start|stop|--help|-h|--version|--check|--debug]
 
   (no arguments)  run the agent in the foreground
+  start           save the current Globe setting once, set it to 3 and start the LaunchAgent
+  stop            restore the saved Globe setting, stop the agent and remove its plist
   --debug         run the agent, events and decisions to stderr
   --check         print layouts, current layout and AppleFnUsageType; exit 0 only when ready
   --version       print version
@@ -214,6 +216,8 @@ func runCheck() -> Int32 {
 
 enum CLIParse {
   case agent(debug: Bool)
+  case start
+  case stop
   case help
   case version
   case check
@@ -221,24 +225,22 @@ enum CLIParse {
 }
 
 func parseCLI(_ args: [String]) -> CLIParse {
-  let known: Set<String> = ["--help", "-h", "--version", "--check", "--debug"]
-  for arg in args {
-    if known.contains(arg) { continue }
-    if arg.hasPrefix("-") {
-      return .error("fntap: unknown option: \(arg)")
-    }
-    return .error("fntap: unexpected argument: \(arg)")
-  }
+  guard let only = args.first else { return .agent(debug: false) }
   if args.count > 1 {
     return .error("fntap: unexpected argument: \(args[1])")
   }
-  guard let only = args.first else { return .agent(debug: false) }
   switch only {
+  case "start": return .start
+  case "stop": return .stop
   case "--help", "-h": return .help
   case "--version": return .version
   case "--check": return .check
   case "--debug": return .agent(debug: true)
-  default: return .agent(debug: false)
+  default:
+    if only.hasPrefix("-") {
+      return .error("fntap: unknown option: \(only)")
+    }
+    return .error("fntap: unexpected argument: \(only)")
   }
 }
 
@@ -253,6 +255,10 @@ case .version:
   exitCode = 0
 case .check:
   exitCode = runCheck()
+case .start:
+  exitCode = runStartCommand()
+case .stop:
+  exitCode = runStopCommand()
 case .agent(let debug):
   let agent = Agent(debug: debug)
   agent.run()

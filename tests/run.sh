@@ -1,7 +1,8 @@
 #!/bin/bash
-# Целевые тесты FnTap: юнит TapDecider (TD-1…TD-10), CLI (C1…C5),
-# статика (ST-1…ST-3) и сборка (IT-1). Печатает по строке на кейс и итог
-# ok=N err=M; код ненулевой при ошибке.
+# Целевые тесты FnTap: юнит TapDecider (TD-1…TD-10), CLI прежних режимов
+# и отказов start/stop (C1…C6, CL-1…CL-4), универсальная сборка и релиз
+# (IT-1, REL-1…REL-4, REL-6), статика (ST-1…ST-3). Печатает по строке
+# на кейс и итог ok=N err=M; код ненулевой при ошибке.
 set -uo pipefail
 
 cd "$(dirname "$0")/.."
@@ -58,7 +59,7 @@ fi
 
 # C1…C5: CLI.
 if [ ! -x "$BIN" ]; then
-  for c in C1 C2 C3 C4 C5 C6; do report_err "$c" "binary missing"; done
+  for c in C1 C2 C3 C4 C5 C6 CL-2 CL-3 CL-4; do report_err "$c" "binary missing"; done
 else
   OUT="$("$BIN" --version 2>"$TMP/c1.err")"; RC=$?
   if [ "$RC" -eq 0 ] && [ "$OUT" = "fntap 0.1.0" ]; then
@@ -72,7 +73,8 @@ else
   if [ "$RC1" -eq 0 ] && [ "$RC2" -eq 0 ] && cmp -s "$TMP/c2.help" "$TMP/c2.h" \
       && [ ! -s "$TMP/c2.err" ] && [ ! -s "$TMP/c2h.err" ] \
       && grep -q -- '--help' "$TMP/c2.help" && grep -q -- '--version' "$TMP/c2.help" \
-      && grep -q -- '--check' "$TMP/c2.help" && grep -q -- '--debug' "$TMP/c2.help"; then
+      && grep -q -- '--check' "$TMP/c2.help" && grep -q -- '--debug' "$TMP/c2.help" \
+      && grep -q '^  start' "$TMP/c2.help" && grep -q '^  stop' "$TMP/c2.help"; then
     report_ok C2
   else
     report_err C2 "help/-h differ or flags missing rc=${RC1}/${RC2}"
@@ -141,6 +143,31 @@ else
     report_err C4 "unknown/extra/two-mode contract broken"
   fi
 
+  # CL-2: лишний токен рядом с start/stop — код 2, stdout пуст, агент не стартует.
+  CL2_OK=1
+  for spec in "start extra" "stop extra" "start --check" "--help start" \
+      "start --help" "start --debug" "start --json" "stop --dry-run"; do
+    # shellcheck disable=SC2086
+    "$BIN" $spec >"$TMP/cl2.out" 2>"$TMP/cl2.err"; RC=$?
+    [ "$RC" -eq 2 ] || CL2_OK=0
+    [ ! -s "$TMP/cl2.out" ] || CL2_OK=0
+    head -n 1 "$TMP/cl2.err" | grep -q '^fntap: ' || CL2_OK=0
+  done
+  if [ "$CL2_OK" -eq 1 ]; then
+    report_ok CL-2
+  else
+    report_err CL-2 "subcommand with extra token contract broken"
+  fi
+
+  # CL-3: неизвестная подкоманда — дословный прежний разбор позиционных.
+  "$BIN" bogus >"$TMP/cl3.out" 2>"$TMP/cl3.err"; RC=$?
+  if [ "$RC" -eq 2 ] && [ ! -s "$TMP/cl3.out" ] \
+      && grep -qx 'fntap: unexpected argument: bogus' "$TMP/cl3.err"; then
+    report_ok CL-3
+  else
+    report_err CL-3 "rc=${RC} err=$(cat "$TMP/cl3.err")"
+  fi
+
   C5_OK=1
   "$BIN" --debug >"$TMP/c5.out" 2>"$TMP/c5.err" &
   PID=$!
@@ -164,8 +191,32 @@ else
     report_err C5 "foreground agent exited early or no debug stderr"
   fi
 
+  # CL-4: регресс прежних режимов — версия дословно, --check согласован
+  # со своим ready, передний план агента жив и молчит в stderr без --debug.
+  CL4_OK=1
+  OUT="$("$BIN" --version 2>/dev/null)"; RC=$?
+  { [ "$RC" -eq 0 ] && [ "$OUT" = "fntap 0.1.0" ]; } || CL4_OK=0
+  OUT="$("$BIN" --check 2>/dev/null)"; RC=$?
+  READY_LINE="$(printf '%s\n' "$OUT" | sed -n 's/^ready: //p')"
+  case "${READY_LINE}" in
+    yes) [ "$RC" -eq 0 ] || CL4_OK=0 ;;
+    no) [ "$RC" -eq 1 ] || CL4_OK=0 ;;
+    *) CL4_OK=0 ;;
+  esac
+  "$BIN" >"$TMP/cl4.out" 2>"$TMP/cl4.err" &
+  PID=$!
+  sleep 1
+  kill -0 "$PID" 2>/dev/null || CL4_OK=0
+  kill "$PID" 2>/dev/null || true
+  wait "$PID" 2>/dev/null || true
+  if [ "$CL4_OK" -eq 1 ]; then
+    report_ok CL-4
+  else
+    report_err CL-4 "legacy modes regression broken rc=${RC} ready=${READY_LINE}"
+  fi
+
   # C6: CLI helper'а настройки только на отказных путях: валидный set здесь
-  # не запускается (SPI на реальной системе зовёт лишь install/uninstall).
+  # не запускается (SPI на реальной системе зовут лишь start/stop).
   C6_OK=1
   if [ ! -x "$HELPER_BIN" ]; then
     C6_OK=0
@@ -194,6 +245,85 @@ else
   fi
 fi
 
+# REL-1…REL-4, REL-6: универсальная сборка, релизный архив и формула.
+REL1_OK=1
+for b in build/fntap build/fntap-fnusage; do
+  [ -x "$b" ] || REL1_OK=0
+  ARCHS="$(lipo -archs "$b" 2>/dev/null || true)"
+  printf '%s' "${ARCHS}" | grep -qw arm64 || REL1_OK=0
+  printf '%s' "${ARCHS}" | grep -qw x86_64 || REL1_OK=0
+  codesign -dv "$b" 2>&1 | grep -qi 'adhoc' || REL1_OK=0
+done
+if [ "$REL1_OK" -eq 1 ]; then
+  report_ok REL-1
+else
+  report_err REL-1 "universal build or ad-hoc signature missing"
+fi
+
+REL_HEX="$(./scripts/release.sh 2>"$TMP/rel.err")"; REL_RC=$?
+ARCHIVE="build/dist/fntap-0.1.0-macos-universal.tar.gz"
+if [ "$REL_RC" -eq 0 ] && [ -f "$ARCHIVE" ] && [ -f "${ARCHIVE}.sha256" ] \
+    && printf '%s' "$REL_HEX" | grep -Eq '^[0-9a-f]{64}$'; then
+  report_ok REL-2
+else
+  report_err REL-2 "rc=${REL_RC} err=$(cat "$TMP/rel.err")"
+fi
+
+REL3_OK=1
+LISTING="$(tar -tzf "$ARCHIVE" 2>/dev/null | sort)"
+[ "$LISTING" = "$(printf 'fntap\nfntap-fnusage')" ] || REL3_OK=0
+mkdir -p "$TMP/relx"
+if tar -xzf "$ARCHIVE" -C "$TMP/relx" 2>/dev/null; then
+  [ -x "$TMP/relx/fntap" ] && [ -x "$TMP/relx/fntap-fnusage" ] || REL3_OK=0
+  for b in "$TMP/relx/fntap" "$TMP/relx/fntap-fnusage"; do
+    ARCHS="$(lipo -archs "$b" 2>/dev/null || true)"
+    printf '%s' "${ARCHS}" | grep -qw arm64 || REL3_OK=0
+    printf '%s' "${ARCHS}" | grep -qw x86_64 || REL3_OK=0
+  done
+  OUT="$("$TMP/relx/fntap" --version 2>/dev/null)"; RC=$?
+  { [ "$RC" -eq 0 ] && [ "$OUT" = "fntap 0.1.0" ]; } || REL3_OK=0
+  "$TMP/relx/fntap-fnusage" --help >"$TMP/rel3.help" 2>/dev/null; RC=$?
+  [ "$RC" -eq 0 ] || REL3_OK=0
+  grep -q 'set <0|1|2|3>' "$TMP/rel3.help" || REL3_OK=0
+  for args in "" "set" "set 4" "set abc" "set 3 extra"; do
+    # Отказные аргументы helper'а из архива: код 2 до любого вызова SPI.
+    "$TMP/relx/fntap-fnusage" $args >"$TMP/rel3.out" 2>"$TMP/rel3.err"; RC=$?
+    [ "$RC" -eq 2 ] || REL3_OK=0
+  done
+else
+  REL3_OK=0
+fi
+if [ "$REL3_OK" -eq 1 ]; then
+  report_ok REL-3
+else
+  report_err REL-3 "archive layout or unpacked binaries contract broken"
+fi
+
+SHA_HEX="$(shasum -a 256 "$ARCHIVE" 2>/dev/null | awk '{print $1}')"
+SHA_LINE="$(cat "${ARCHIVE}.sha256" 2>/dev/null)"
+if [ "$SHA_HEX" = "$REL_HEX" ] \
+    && [ "$SHA_LINE" = "${SHA_HEX}  fntap-0.1.0-macos-universal.tar.gz" ]; then
+  report_ok REL-4
+else
+  report_err REL-4 "sha256 file mismatch line=${SHA_LINE}"
+fi
+
+FORMULA="build/dist/homebrew-tap/Formula/fntap.rb"
+REL6_OK=1
+[ -f "$FORMULA" ] || REL6_OK=0
+ruby -c "$FORMULA" >"$TMP/rel6.out" 2>&1 || REL6_OK=0
+grep -q 'Syntax OK' "$TMP/rel6.out" || REL6_OK=0
+grep -Fq 'url "https://github.com/nysalabs/fntap/releases/download/v0.1.0/fntap-0.1.0-macos-universal.tar.gz"' "$FORMULA" || REL6_OK=0
+grep -Fq "sha256 \"${SHA_HEX}\"" "$FORMULA" || REL6_OK=0
+grep -Fq 'bin.install "fntap"' "$FORMULA" || REL6_OK=0
+grep -Fq 'libexec.install "fntap-fnusage"' "$FORMULA" || REL6_OK=0
+grep -Fq 'license "MIT"' "$FORMULA" || REL6_OK=0
+if [ "$REL6_OK" -eq 1 ]; then
+  report_ok REL-6
+else
+  report_err REL-6 "formula syntax or content broken"
+fi
+
 # ST-1…ST-3: статика и документы. Паттерны запретов живут только здесь,
 # в tests/, чтобы сам поиск не краснел по своим строкам в корне.
 # ST-1: SPI настройки разрешён только в tools/fnusage.c (решение владельца);
@@ -208,7 +338,7 @@ if [ -x "$BIN" ]; then
 else
   ST1_OK=0
 fi
-TREE_HITS="$(rg -n "$PAT_PRIV" --glob '!.git/**' --glob '!build/**' --glob '!FnTap.app/**' . 2>/dev/null | grep -vE '^\./(tools/fnusage\.c|tests/run\.sh|TESTING\.md|README\.md|scenarios\.md|workflow\.md|tests/plans/)' || true)"
+TREE_HITS="$(rg -n "$PAT_PRIV" --glob '!.git/**' --glob '!build/**' --glob '!FnTap.app/**' . 2>/dev/null | grep -vE '^\./(tools/fnusage\.c|tests/run\.sh|TESTING\.md|README\.md|scenarios\.md|workflow\.md|bugs\.md|tests/plans/)' || true)"
 [ -z "$TREE_HITS" ] || ST1_OK=0
 if [ "$ST1_OK" -eq 1 ]; then
   report_ok ST-1
@@ -219,7 +349,7 @@ fi
 ST2_HITS="$(rg -n "$PAT_NET" src 2>/dev/null | wc -l | tr -d ' ')"
 # Личный путь ловим без литерала в самом файле: префикс собран из двух кусков.
 ST2_PAT="/Us"'ers/[a-zA-Z]+'
-ST2_PATHS="$(rg -in "$ST2_PAT" src scripts tools ./*.sh README.md TESTING.md scenarios.md workflow.md tests/plans tests/tap_decider_tests.swift tests/layouts_probe.swift tests/it_driver.sh tests/run.sh 2>/dev/null | wc -l | tr -d ' ')"
+ST2_PATHS="$(rg -in "$ST2_PAT" src scripts tools ./*.sh README.md TESTING.md scenarios.md workflow.md bugs.md tests/plans tests/tap_decider_tests.swift tests/layouts_probe.swift tests/it_driver.sh tests/it_ss.sh tests/it_race.sh tests/it_hs.sh tests/it_stop.sh tests/lib.sh tests/run.sh 2>/dev/null | wc -l | tr -d ' ')"
 if [ -d src ] && [ "$ST2_HITS" = 0 ] && [ "$ST2_PATHS" = 0 ]; then
   report_ok ST-2
 else
@@ -227,15 +357,21 @@ else
 fi
 
 ST3_OK=1
-for f in LICENSE README.md bugs.md scenarios.md workflow.md TESTING.md; do
+for f in LICENSE README.md bugs.md scenarios.md workflow.md TESTING.md scripts/release.sh; do
   [ -s "$f" ] || ST3_OK=0
 done
+[ ! -e install.sh ] || ST3_OK=0
+[ ! -e uninstall.sh ] || ST3_OK=0
 grep -q 'MIT' LICENSE 2>/dev/null || ST3_OK=0
-grep -q -- '--restore-fn' README.md 2>/dev/null || ST3_OK=0
+grep -q 'brew tap nysalabs/tap' README.md 2>/dev/null || ST3_OK=0
+grep -q 'brew install nysalabs/tap/fntap' README.md 2>/dev/null || ST3_OK=0
+grep -q 'brew uninstall fntap' README.md 2>/dev/null || ST3_OK=0
+grep -q 'fntap start' README.md 2>/dev/null || ST3_OK=0
+grep -q 'fntap stop' README.md 2>/dev/null || ST3_OK=0
+grep -q -- '--check' README.md 2>/dev/null || ST3_OK=0
+grep -qi 'migrat' README.md 2>/dev/null || ST3_OK=0
 grep -q 'QuietGlobe' README.md 2>/dev/null || ST3_OK=0
 grep -q 'Globe Switcher' README.md 2>/dev/null || ST3_OK=0
-grep -qi 'install' README.md 2>/dev/null || ST3_OK=0
-grep -qi 'uninstall' README.md 2>/dev/null || ST3_OK=0
 if git rev-parse --verify HEAD >/dev/null 2>&1; then
   git log --oneline -1 >/dev/null 2>&1 || ST3_OK=0
 else
