@@ -78,7 +78,9 @@ wait_proc_count() {
 }
 
 label_has_pid() {
-  "${REAL_LAUNCHCTL}" print "gui/$(id -u)/$1" 2>/dev/null | grep -q 'pid ='
+  local out
+  out="$("${REAL_LAUNCHCTL}" print "gui/$(id -u)/$1" 2>/dev/null || true)"
+  case "$out" in *'pid ='*) return 0 ;; *) return 1 ;; esac
 }
 
 wait_label_loaded() {

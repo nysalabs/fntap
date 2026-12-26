@@ -352,7 +352,7 @@ chk STOP-20 "${C}" "rc=${RC} err=$(cat "${WORK}/stop20.err")"
 C=0
 "${REAL_LAUNCHCTL}" print "gui/$(id -u)/${LABEL}" >/dev/null 2>&1 && C=1
 OUT="$("${BIN}" --check 2>/dev/null)"; RC=$?
-printf '%s\n' "${OUT}" | grep -q '^ready: ' || C=1
+case "$OUT" in *$'\nready: '*) ;; *) C=1 ;; esac
 { [ "${RC}" -eq 0 ] || [ "${RC}" -eq 1 ]; } || C=1
 chk IT-deadcheck "${C}" "rc=${RC}"
 

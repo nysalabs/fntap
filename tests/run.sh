@@ -59,7 +59,7 @@ fi
 
 # C1…C5: CLI.
 if [ ! -x "$BIN" ]; then
-  for c in C1 C2 C3 C4 C5 C6 CL-2 CL-3 CL-4; do report_err "$c" "binary missing"; done
+  for c in C1 C2 C3 C4 C5 C6 CL-1 CL-2 CL-3 CL-4; do report_err "$c" "binary missing"; done
 else
   OUT="$("$BIN" --version 2>"$TMP/c1.err")"; RC=$?
   if [ "$RC" -eq 0 ] && [ "$OUT" = "fntap 0.1.0" ]; then
@@ -70,15 +70,19 @@ else
 
   "$BIN" --help >"$TMP/c2.help" 2>"$TMP/c2.err"; RC1=$?
   "$BIN" -h >"$TMP/c2.h" 2>"$TMP/c2h.err"; RC2=$?
-  if [ "$RC1" -eq 0 ] && [ "$RC2" -eq 0 ] && cmp -s "$TMP/c2.help" "$TMP/c2.h" \
+  # CL-1: --help и -h — одинаковый stdout, код 0, stderr пуст, есть start/stop.
+  CL1_OK=1
+  { [ "$RC1" -eq 0 ] && [ "$RC2" -eq 0 ] && cmp -s "$TMP/c2.help" "$TMP/c2.h" \
       && [ ! -s "$TMP/c2.err" ] && [ ! -s "$TMP/c2h.err" ] \
+      && grep -q '^  start' "$TMP/c2.help" && grep -q '^  stop' "$TMP/c2.help"; } || CL1_OK=0
+  if [ "$CL1_OK" -eq 1 ] \
       && grep -q -- '--help' "$TMP/c2.help" && grep -q -- '--version' "$TMP/c2.help" \
-      && grep -q -- '--check' "$TMP/c2.help" && grep -q -- '--debug' "$TMP/c2.help" \
-      && grep -q '^  start' "$TMP/c2.help" && grep -q '^  stop' "$TMP/c2.help"; then
+      && grep -q -- '--check' "$TMP/c2.help" && grep -q -- '--debug' "$TMP/c2.help"; then
     report_ok C2
   else
     report_err C2 "help/-h differ or flags missing rc=${RC1}/${RC2}"
   fi
+  if [ "$CL1_OK" -eq 1 ]; then report_ok CL-1; else report_err CL-1 "help/-h identical or start/stop missing rc=${RC1}/${RC2}"; fi
 
   # C3: ожидание — из независимых источников (TIS-проба tests/layouts_probe.swift
   # и /usr/bin/defaults), не из строк самого бинаря. Три состояния контракта
@@ -109,12 +113,14 @@ else
   CURRENT_LINE="$(printf '%s\n' "$OUT" | sed -n 's/^current: //p')"
   USAGE_LINE="$(printf '%s\n' "$OUT" | sed -n 's/^AppleFnUsageType: //p')"
   READY_LINE="$(printf '%s\n' "$OUT" | sed -n 's/^ready: //p')"
-  HAS_HINT=0; printf '%s\n' "$OUT" | grep -q '^hint: ' && HAS_HINT=1
+  HAS_HINT=0
+  case "$OUT" in *$'\nhint: '*) HAS_HINT=1 ;; esac
   [ "$VERSION_LINE" = "version: 0.1.0" ] || C3_OK=0
   [ "$LAYOUTS_LINE" = "$IND_LAYOUTS" ] || C3_OK=0
   [ "$CURRENT_LINE" = "$IND_CURRENT" ] || C3_OK=0
   [ "$USAGE_LINE" = "$IND_USAGE" ] || C3_OK=0
-  printf '%s\n' "$OUT" | grep -qx 'required: 3 (Start Dictation - Press 🌐 Twice)' || C3_OK=0
+  REQ_HIT="$(printf '%s\n' "$OUT" | grep -x 'required: 3 (Start Dictation - Press 🌐 Twice)' || true)"
+  [ -n "$REQ_HIT" ] || C3_OK=0
   [ "$READY_LINE" = "$EXPECT_READY" ] || C3_OK=0
   [ "$RC" -eq "$EXPECT_RC" ] || C3_OK=0
   if [ "$EXPECT_READY" = yes ]; then [ "$HAS_HINT" -eq 0 ] || C3_OK=0
@@ -151,7 +157,7 @@ else
     "$BIN" $spec >"$TMP/cl2.out" 2>"$TMP/cl2.err"; RC=$?
     [ "$RC" -eq 2 ] || CL2_OK=0
     [ ! -s "$TMP/cl2.out" ] || CL2_OK=0
-    head -n 1 "$TMP/cl2.err" | grep -q '^fntap: ' || CL2_OK=0
+    FIRST_ERR="$(head -n 1 "$TMP/cl2.err")"; case "$FIRST_ERR" in 'fntap: '*) ;; *) CL2_OK=0 ;; esac
   done
   if [ "$CL2_OK" -eq 1 ]; then
     report_ok CL-2
@@ -250,9 +256,11 @@ REL1_OK=1
 for b in build/fntap build/fntap-fnusage; do
   [ -x "$b" ] || REL1_OK=0
   ARCHS="$(lipo -archs "$b" 2>/dev/null || true)"
-  printf '%s' "${ARCHS}" | grep -qw arm64 || REL1_OK=0
-  printf '%s' "${ARCHS}" | grep -qw x86_64 || REL1_OK=0
-  codesign -dv "$b" 2>&1 | grep -qi 'adhoc' || REL1_OK=0
+  case " ${ARCHS} " in *" arm64 "*) ;; *) REL1_OK=0 ;; esac
+  case " ${ARCHS} " in *" x86_64 "*) ;; *) REL1_OK=0 ;; esac
+  SIG_OUT="$(codesign -dv "$b" 2>&1 || true)"
+  SIG_HIT="$(printf '%s' "$SIG_OUT" | grep -i 'adhoc' || true)"
+  [ -n "$SIG_HIT" ] || REL1_OK=0
 done
 if [ "$REL1_OK" -eq 1 ]; then
   report_ok REL-1
@@ -261,9 +269,12 @@ else
 fi
 
 REL_HEX="$(./scripts/release.sh 2>"$TMP/rel.err")"; REL_RC=$?
+HEX_OK=1
+[ "${#REL_HEX}" -eq 64 ] || HEX_OK=0
+case "$REL_HEX" in *[!0-9a-f]*) HEX_OK=0 ;; esac
 ARCHIVE="build/dist/fntap-0.1.0-macos-universal.tar.gz"
 if [ "$REL_RC" -eq 0 ] && [ -f "$ARCHIVE" ] && [ -f "${ARCHIVE}.sha256" ] \
-    && printf '%s' "$REL_HEX" | grep -Eq '^[0-9a-f]{64}$'; then
+    && [ "$HEX_OK" -eq 1 ]; then
   report_ok REL-2
 else
   report_err REL-2 "rc=${REL_RC} err=$(cat "$TMP/rel.err")"
@@ -277,8 +288,8 @@ if tar -xzf "$ARCHIVE" -C "$TMP/relx" 2>/dev/null; then
   [ -x "$TMP/relx/fntap" ] && [ -x "$TMP/relx/fntap-fnusage" ] || REL3_OK=0
   for b in "$TMP/relx/fntap" "$TMP/relx/fntap-fnusage"; do
     ARCHS="$(lipo -archs "$b" 2>/dev/null || true)"
-    printf '%s' "${ARCHS}" | grep -qw arm64 || REL3_OK=0
-    printf '%s' "${ARCHS}" | grep -qw x86_64 || REL3_OK=0
+    case " ${ARCHS} " in *" arm64 "*) ;; *) REL3_OK=0 ;; esac
+    case " ${ARCHS} " in *" x86_64 "*) ;; *) REL3_OK=0 ;; esac
   done
   OUT="$("$TMP/relx/fntap" --version 2>/dev/null)"; RC=$?
   { [ "$RC" -eq 0 ] && [ "$OUT" = "fntap 0.1.0" ]; } || REL3_OK=0
@@ -334,7 +345,9 @@ ST1_OK=1
 [ -d src ] || ST1_OK=0
 [ "$(rg -n "$PAT_PRIV" src scripts ./*.sh 2>/dev/null | wc -l | tr -d ' ')" = 0 ] || ST1_OK=0
 if [ -x "$BIN" ]; then
-  if nm -u "$BIN" 2>/dev/null | grep -qE "$PAT_PRIV"; then ST1_OK=0; fi
+  NM_OUT="$(nm -u "$BIN" 2>/dev/null || true)"
+  NM_HITS="$(printf '%s\n' "$NM_OUT" | grep -E "$PAT_PRIV" || true)"
+  [ -z "$NM_HITS" ] || ST1_OK=0
 else
   ST1_OK=0
 fi
