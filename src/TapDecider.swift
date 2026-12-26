@@ -69,10 +69,12 @@ struct TapDecider {
   }
 
   /// Нажатие 🌐. Повторное нажатие без отпускания игнорируется (дедуп flagsChanged).
-  mutating func fnDown(at t: Double) {
+  /// Чужой модификатор (⌘ ⌥ ⌃ ⇧), уже зажатый на этот момент, делает тап грязным
+  /// на всё удержание — в том числе если его отпустят до отпускания 🌐.
+  mutating func fnDown(at t: Double, otherModifiersHeld: Bool = false) {
     guard pressStart == nil else { return }
     pressStart = t
-    pressDirty = false
+    pressDirty = otherModifiersHeld
     pressIsRevertCandidate = false
     pressOriginal = nil
     pressPlaced = nil
@@ -147,5 +149,42 @@ struct TapDecider {
   /// Caps Lock тапу не мешает.
   mutating func capsLockChanged(at t: Double) {
     // Намеренно без действия.
+  }
+}
+
+/// Чистая логика опроса «секунд с последнего события» на время удержания 🌐.
+/// В baseline (момент нажатия 🌐) запоминается возраст каждого вида событий.
+/// Проба в момент t: ожидаемый возраст без новых событий — baselineAge + (t − bt);
+/// фактический меньше ожидаемого дальше допуска — событие случилось после
+/// baseline. Дополнительно метка события (t − age) обязана быть позже
+/// момента нажатия 🌐 дальше допуска: своя системная клавиша 179, порождённая
+/// самим нажатием Fn (метка ≈ момент 🌐), чужим нажатием не считается.
+/// Финальная проба на отпускании дополнительно не считает keyDown, чья метка
+/// в допуске у момента отпускания (та же 179 уже у отпускания).
+struct HoldPoll {
+  static let tolerance = 0.005
+  static let kinds = ["keyDown", "leftMouseDown", "rightMouseDown", "otherMouseDown"]
+
+  private var baselineTime: Double?
+  private var baselineAges: [String: Double] = [:]
+
+  mutating func start(at t: Double, ages: [String: Double]) {
+    baselineTime = t
+    baselineAges = ages
+  }
+
+  func foreign(at t: Double, ages: [String: Double], final: Bool = false) -> [String] {
+    guard let bt = baselineTime else { return [] }
+    var out: [String] = []
+    for kind in Self.kinds {
+      guard let age = ages[kind], let baseAge = baselineAges[kind] else { continue }
+      let expected = baseAge + (t - bt)
+      let eventTime = t - age
+      if age >= expected - Self.tolerance { continue }
+      if eventTime <= bt + Self.tolerance { continue }
+      if final && kind == "keyDown" && eventTime > t - Self.tolerance { continue }
+      out.append(kind)
+    }
+    return out
   }
 }

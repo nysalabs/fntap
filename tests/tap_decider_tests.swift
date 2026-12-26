@@ -57,6 +57,16 @@ do {
   var d179 = TapDecider()
   d179.fnDown(at: 0.0); d179.otherKeyDown(at: 0.05, keyCode: 179)
   check("TD-2", d179.fnUp(at: 0.10, context: ctx(.value(3), abc)) == .switchNext, "system key 179 does not cancel")
+  // Чужой модификатор, уже зажатый на момент нажатия 🌐, тоже отменяет тап
+  // (в т.ч. отпущенный во время удержания: грязность держится до отпускания 🌐).
+  var dHeld = TapDecider()
+  dHeld.fnDown(at: 0.0, otherModifiersHeld: true)
+  check("TD-2", dHeld.fnUp(at: 0.10, context: ctx(.value(3), abc)) == .none, "modifier held before globe cancels")
+  var dHeldRel = TapDecider()
+  dHeldRel.fnDown(at: 0.0, otherModifiersHeld: true)
+  check("TD-2", dHeldRel.fnUp(at: 0.12, context: ctx(.value(3), abc)) == .none, "modifier held before globe and released during hold still cancels")
+  var dNoHeld = TapDecider()
+  check("TD-2", tap(&dNoHeld, 0.0, 0.10, ctx(.value(3), abc)) == .switchNext, "no modifiers held: clean tap switches")
   // Грязный второй тап тоже не переключает (пара сбрасывается — см. TD-4).
   var dSecond = TapDecider()
   _ = tap(&dSecond, 0.0, 0.10, ctx(.value(3), abc))
@@ -156,6 +166,76 @@ do {
   let three = [abc, ru, british]
   _ = tap(&ext, 0.0, 0.10, ctx(.value(3), abc, three))
   check("TD-8", tap(&ext, 0.30, 0.40, ctx(.value(3), british, three)) != .revert(to: abc), "external change cancels revert (TD-8)")
+  // Ветка ошибки селектора: лог без падения, решение не считается применённым молча.
+  var selLogs: [String] = []
+  var selCalled: [String] = []
+  applyDecision(.switchNext, current: abc, layouts: [abc, ru],
+                select: { id in selCalled.append(id); return false },
+                log: { selLogs.append($0) })
+  check("TD-8", selCalled == [ru], "apply switchNext calls selector with next layout")
+  check("TD-8", selLogs.count == 1 && selLogs[0].contains("TISSelectInputSource failed"), "selector failure logs error once, no crash")
+  var okLogs: [String] = []
+  applyDecision(.switchNext, current: abc, layouts: [abc, ru],
+                select: { _ in true }, log: { okLogs.append($0) })
+  check("TD-8", okLogs.isEmpty, "selector success: no error log")
+  var revLogs: [String] = []
+  applyDecision(.revert(to: abc), current: ru, layouts: [abc, ru],
+                select: { _ in false }, log: { revLogs.append($0) })
+  check("TD-8", revLogs.count == 1 && revLogs[0].contains("TISSelectInputSource failed"), "revert selector failure logs error")
+  var noneCalled = false
+  applyDecision(.none, current: abc, layouts: [abc, ru],
+                select: { _ in noneCalled = true; return true }, log: { _ in })
+  check("TD-8", !noneCalled, "none decision never calls selector")
+  var noNextLogs: [String] = []
+  applyDecision(.switchNext, current: nil, layouts: [abc, ru],
+                select: { _ in true }, log: { noNextLogs.append($0) })
+  check("TD-8", noNextLogs.count == 1 && noNextLogs[0].contains("no next layout"), "switchNext without current logs, no crash")
+}
+
+// TD-9: опрос возрастов событий (HoldPoll): событие после baseline детектится,
+// событие до 🌐, своя 179 у нажатия 🌐 и финальная проба на отпускании — нет.
+do {
+  var p = HoldPoll()
+  p.start(at: 100.0, ages: ["keyDown": 5.0, "leftMouseDown": 9.0])
+  check("TD-9", p.foreign(at: 100.10, ages: ["keyDown": 5.10, "leftMouseDown": 9.10]).isEmpty, "ages growing normally: no foreign event")
+  check("TD-9", p.foreign(at: 100.10, ages: ["keyDown": 0.02, "leftMouseDown": 9.10]) == ["keyDown"], "key after baseline detected")
+  check("TD-9", p.foreign(at: 100.10, ages: ["keyDown": 5.10, "leftMouseDown": 0.03]) == ["leftMouseDown"], "mouse after baseline detected")
+  var own179 = HoldPoll()
+  own179.start(at: 100.0, ages: ["keyDown": 0.001])
+  check("TD-9", own179.foreign(at: 100.10, ages: ["keyDown": 0.101]).isEmpty, "own fn 179 registered before baseline: not foreign")
+  var late179 = HoldPoll()
+  late179.start(at: 100.0, ages: ["keyDown": 3.0])
+  check("TD-9", late179.foreign(at: 100.02, ages: ["keyDown": 0.02]).isEmpty, "own fn 179 registered after baseline but at down instant: not foreign")
+  var before = HoldPoll()
+  before.start(at: 100.0, ages: ["keyDown": 0.01])
+  check("TD-9", before.foreign(at: 100.10, ages: ["keyDown": 0.11]).isEmpty, "key just before globe: not foreign")
+  var fin = HoldPoll()
+  fin.start(at: 100.0, ages: ["keyDown": 5.0])
+  check("TD-9", fin.foreign(at: 100.20, ages: ["keyDown": 0.05], final: true) == ["keyDown"], "final probe catches key between last tick and release")
+  check("TD-9", fin.foreign(at: 100.20, ages: ["keyDown": 0.001], final: true).isEmpty, "final probe ignores keydown at release instant (own 179)")
+  check("TD-9", fin.foreign(at: 100.20, ages: ["keyDown": 0.001], final: false) == ["keyDown"], "non-final probe would flag release-instant keydown")
+}
+
+// TD-10: рендер --check на чистой функции с инъекцией: три состояния контракта.
+do {
+  let ready = renderCheck(version: "0.1.0", layouts: [abc, ru], current: abc, usage: .value(3))
+  check("TD-10", ready.ready, "check =3 and >=2 layouts: ready")
+  check("TD-10", ready.lines == [
+    "version: 0.1.0",
+    "layouts: \(abc), \(ru)",
+    "current: \(abc)",
+    "AppleFnUsageType: 3",
+    "required: 3 (Start Dictation - Press 🌐 Twice)",
+    "ready: yes",
+  ], "check ready lines exact, no hint")
+  let badUsage = renderCheck(version: "0.1.0", layouts: [abc, ru], current: abc, usage: .value(1))
+  check("TD-10", !badUsage.ready && badUsage.lines.last?.hasPrefix("hint:") == true, "check usage 1: not ready + hint")
+  let unset = renderCheck(version: "0.1.0", layouts: [abc, ru], current: abc, usage: .unset)
+  check("TD-10", !unset.ready && unset.lines.contains("AppleFnUsageType: unset"), "check unset: not ready, prints unset")
+  let one = renderCheck(version: "0.1.0", layouts: [abc], current: abc, usage: .value(3))
+  check("TD-10", !one.ready && one.lines.last?.hasPrefix("hint:") == true, "check =3 one layout: not ready + hint")
+  let none = renderCheck(version: "0.1.0", layouts: [], current: nil, usage: .value(3))
+  check("TD-10", !none.ready && none.lines.contains("layouts: none") && none.lines.contains("current: unknown"), "check no layouts/current unknown")
 }
 
 } // runScenarios
@@ -165,7 +245,7 @@ struct TapDeciderTests {
   static func main() {
     runScenarios()
     var errCount = 0
-    for id in ["TD-1", "TD-2", "TD-3", "TD-4", "TD-5", "TD-6", "TD-7", "TD-8"] {
+    for id in ["TD-1", "TD-2", "TD-3", "TD-4", "TD-5", "TD-6", "TD-7", "TD-8", "TD-9", "TD-10"] {
       if let f = failures[id], !f.isEmpty {
         print("\(id) err")
         errCount += 1

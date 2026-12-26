@@ -35,7 +35,7 @@ final class Agent {
   private var warner = FnUsageWarner()
   private var monitorTokens: [Any?] = []
   private var pollTimer: Timer?
-  private var previousAges: [String: TimeInterval] = [:]
+  private var holdPoll = HoldPoll()
 
   init(debug: Bool) {
     debugEnabled = debug
@@ -92,9 +92,19 @@ final class Agent {
     }
     if event.modifierFlags.contains(.function) {
       debugLog("globe down t=\(event.timestamp)")
-      decider.fnDown(at: event.timestamp)
+      // Чужой модификатор уже зажат на момент 🌐 — тап грязный с самого начала.
+      // Только ⌘ ⌥ ⌃ ⇧; Caps Lock (.capsLock) и прочие флаги не считаются.
+      let foreign = NSEvent.ModifierFlags([.command, .option, .control, .shift])
+      let otherHeld = !event.modifierFlags.intersection(foreign).isEmpty
+      if otherHeld {
+        debugLog("other modifier already held at globe down")
+      }
+      decider.fnDown(at: event.timestamp, otherModifiersHeld: otherHeld)
       startPolling()
     } else {
+      // Финальная проба до решения: событие между последним тиком и
+      // отпусканием тоже может отменить тап.
+      pollOnce(final: true)
       stopPolling()
       debugLog("globe up t=\(event.timestamp)")
       decide(at: event.timestamp)
@@ -125,36 +135,24 @@ final class Agent {
     let layouts = enabledKeyboardLayoutIDs()
     let current = currentLayoutID()
     let context = TapContext(fnUsage: usage, enabledLayouts: layouts, currentLayout: current)
-    switch decider.fnUp(at: t, context: context) {
+    let decision = decider.fnUp(at: t, context: context)
+    switch decision {
     case .none:
       debugLog("decision none (usage=\(usage.display) current=\(current ?? "unknown"))")
     case .switchNext:
       debugLog("decision switchNext from \(current ?? "unknown")")
-      switchToNext(from: current, layouts: layouts)
     case .revert(let to):
       debugLog("decision revert to \(to)")
-      if !selectLayout(id: to) {
-        log("error: TISSelectInputSource failed for \(to)")
-      }
     }
+    applyDecision(decision, current: current, layouts: layouts,
+                  select: { selectLayout(id: $0) },
+                  log: { self.log($0) })
   }
 
-  private func switchToNext(from current: String?, layouts: [String]) {
-    guard let current = current, let next = nextLayoutID(after: current, in: layouts) else {
-      log("error: no next layout (current=\(current ?? "unknown") layouts=\(layouts.count))")
-      return
-    }
-    if selectLayout(id: next) {
-      debugLog("switched \(current) -> \(next)")
-    } else {
-      log("error: TISSelectInputSource failed for \(next)")
-    }
-  }
-
-  // Опрос «секунд с последнего события» на время удержания 🌐: сброс возраста
-  // события означает, что клавиша или кнопка мыши нажата уже после 🌐.
-  // Работает без TCC и без перехвата событий.
-  private func eventAges() -> [String: TimeInterval] {
+  // Опрос «секунд с последнего события» на время удержания 🌐: сравнение
+  // фактического возраста с ожидаемым от baseline в HoldPoll. Работает без
+  // TCC и без перехвата событий; глобальный keyDown-монитор — только подстраховка.
+  private func eventAges() -> [String: Double] {
     func age(_ type: CGEventType) -> TimeInterval {
       CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: type)
     }
@@ -168,57 +166,50 @@ final class Agent {
 
   private func startPolling() {
     stopPolling()
-    // Пустая база: первая проба на следующем тике станет базовой без детекта.
-    // Системная клавиша, порождённая самим нажатием Fn, так не отменяет тап.
-    previousAges = [:]
+    // Baseline сразу, в обработчике нажатия 🌐: события до 🌐 уже учтены
+    // возрастом и чужими не считаются, своя 179 у момента 🌐 отсекается
+    // в HoldPoll по метке события.
+    holdPoll.start(at: ProcessInfo.processInfo.systemUptime, ages: eventAges())
     let timer = Timer(timeInterval: 0.02, repeats: true) { [weak self] _ in
-      self?.pollOnce()
+      self?.pollOnce(final: false)
     }
     RunLoop.main.add(timer, forMode: .common)
     pollTimer = timer
   }
 
-  private func pollOnce() {
+  private func pollOnce(final: Bool) {
     let now = ProcessInfo.processInfo.systemUptime
-    let ages = eventAges()
-    if previousAges.isEmpty {
-      previousAges = ages
-      return
-    }
-    for (name, ageNow) in ages {
-      guard let before = previousAges[name], ageNow < before - 0.005 else { continue }
-      debugLog("poll detected \(name) during globe hold")
+    // Poll зовёт otherKeyDown(keyCode: 0) только после классификации HoldPoll:
+    // событие после baseline дальше допуска, что исключает собственную 179
+    // у нажатия и отпускания 🌐 (её метка ≈ момент 🌐, не позже baseline+tol).
+    for name in holdPoll.foreign(at: now, ages: eventAges(), final: final) {
+      debugLog("poll detected \(name) during globe hold final=\(final)")
       if name == "keyDown" {
         decider.otherKeyDown(at: now)
       } else {
         decider.mouseDown(at: now)
       }
     }
-    previousAges = ages
   }
 
   private func stopPolling() {
     pollTimer?.invalidate()
     pollTimer = nil
-    previousAges = [:]
+    holdPoll = HoldPoll()
   }
 }
 
 func runCheck() -> Int32 {
-  let layouts = enabledKeyboardLayoutIDs()
-  let current = currentLayoutID()
-  let usage = readAppleFnUsageType()
-  let ready = usage.isDictationMode && layouts.count >= 2
-  writeStdout("version: \(fntapVersion)")
-  writeStdout("layouts: \(layouts.isEmpty ? "none" : layouts.joined(separator: ", "))")
-  writeStdout("current: \(current ?? "unknown")")
-  writeStdout("AppleFnUsageType: \(usage.display)")
-  writeStdout("required: 3 (Start Dictation - Press 🌐 Twice)")
-  writeStdout("ready: \(ready ? "yes" : "no")")
-  if !ready {
-    writeStdout("hint: open System Settings → Keyboard and set Press 🌐 key to Start Dictation (Press 🌐 Twice); enable at least two keyboard layouts")
+  let rendered = renderCheck(
+    version: fntapVersion,
+    layouts: enabledKeyboardLayoutIDs(),
+    current: currentLayoutID(),
+    usage: readAppleFnUsageType()
+  )
+  for line in rendered.lines {
+    writeStdout(line)
   }
-  return ready ? 0 : 1
+  return rendered.ready ? 0 : 1
 }
 
 enum CLIParse {

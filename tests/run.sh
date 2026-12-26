@@ -18,34 +18,8 @@ trap 'rm -rf "$TMP"' EXIT
 report_ok() { printf '%s ok\n' "$1"; OK=$((OK + 1)); }
 report_err() { printf '%s err %s\n' "$1" "$2"; ERR=$((ERR + 1)); }
 
-# Дедлайн swiftc как в build.sh (perl alarm + группа процессов), без timeout.
-swiftc_with_deadline() {
-  local limit="$1"; shift
-  perl -e '
-    use POSIX ();
-    use Errno qw(EINTR);
-    my $limit = shift @ARGV;
-    my $pid = fork();
-    exit 127 unless defined $pid;
-    if ($pid == 0) { POSIX::setpgid(0, 0); exec @ARGV; exit 127; }
-    POSIX::setpgid($pid, $pid);
-    my $timed_out = 0;
-    local $SIG{ALRM} = sub {
-      $timed_out = 1;
-      kill "TERM", -$pid;
-      sleep 2;
-      kill "KILL", -$pid;
-    };
-    alarm $limit;
-    my $r;
-    do { $r = waitpid($pid, 0); } while ($r == -1 && $! == EINTR);
-    my $status = $?;
-    alarm 0;
-    exit 142 if $timed_out;
-    exit($status >> 8) if (($status & 127) == 0);
-    exit(128 + ($status & 127));
-  ' -- "$limit" "$@" || return $?
-}
+# Дедлайн swiftc — общий хелпер scripts/swiftc_deadline.sh (как в build.sh).
+. ./scripts/swiftc_deadline.sh
 
 # IT-1: сборка.
 if ./build.sh >"$TMP/build.log" 2>&1 && [ -x "$BIN" ]; then
@@ -71,12 +45,12 @@ if [ -x "$BIN" ] || [ -f src/TapDecider.swift ]; then
     fi
   else
     cat "$TMP/unit-build.log" >&2
-    for td in TD-1 TD-2 TD-3 TD-4 TD-5 TD-6 TD-7 TD-8; do
+    for td in TD-1 TD-2 TD-3 TD-4 TD-5 TD-6 TD-7 TD-8 TD-9 TD-10; do
       report_err "$td" "unit compile failed"
     done
   fi
 else
-  for td in TD-1 TD-2 TD-3 TD-4 TD-5 TD-6 TD-7 TD-8; do
+  for td in TD-1 TD-2 TD-3 TD-4 TD-5 TD-6 TD-7 TD-8 TD-9 TD-10; do
     report_err "$td" "no sources"
   done
 fi
@@ -103,22 +77,40 @@ else
     report_err C2 "help/-h differ or flags missing rc=${RC1}/${RC2}"
   fi
 
+  # C3: ожидание — из независимых источников (TIS-проба tests/layouts_probe.swift
+  # и /usr/bin/defaults), не из строк самого бинаря. Три состояния контракта
+  # дополнительно покрыты юнит-рендером TD-10 с инъекцией.
+  C3_OK=1
+  PROBE_OUT=""
+  if swiftc_with_deadline 120 swiftc -parse-as-library tests/layouts_probe.swift -o "$TMP/layouts_probe" >"$TMP/probe-build.log" 2>&1; then
+    PROBE_OUT="$("$TMP/layouts_probe" 2>/dev/null)"
+  else
+    cat "$TMP/probe-build.log" >&2
+    C3_OK=0
+  fi
+  IND_LAYOUTS="$(printf '%s\n' "$PROBE_OUT" | sed -n 's/^layouts: //p')"
+  IND_CURRENT="$(printf '%s\n' "$PROBE_OUT" | sed -n 's/^current: //p')"
+  [ -n "$IND_LAYOUTS" ] || C3_OK=0
+  [ -n "$IND_CURRENT" ] || C3_OK=0
+  IND_USAGE="$(/usr/bin/defaults read com.apple.HIToolbox AppleFnUsageType 2>/dev/null || printf 'unset')"
+  case "$IND_USAGE" in ''|*[!0-9-]*) IND_USAGE=unset ;; esac
+  if [ "$IND_LAYOUTS" = none ]; then IND_N=0
+  else IND_N="$(printf '%s' "$IND_LAYOUTS" | awk -F', ' '{print NF}')"; fi
+  EXPECT_READY=no
+  if [ "$IND_USAGE" = "3" ] && [ "$IND_N" -ge 2 ]; then EXPECT_READY=yes; fi
+  EXPECT_RC=1; [ "$EXPECT_READY" = yes ] && EXPECT_RC=0
+
   OUT="$("$BIN" --check 2>"$TMP/c3.err")"; RC=$?
   VERSION_LINE="$(printf '%s\n' "$OUT" | sed -n '1p')"
   LAYOUTS_LINE="$(printf '%s\n' "$OUT" | sed -n 's/^layouts: //p')"
   CURRENT_LINE="$(printf '%s\n' "$OUT" | sed -n 's/^current: //p')"
   USAGE_LINE="$(printf '%s\n' "$OUT" | sed -n 's/^AppleFnUsageType: //p')"
   READY_LINE="$(printf '%s\n' "$OUT" | sed -n 's/^ready: //p')"
-  if [ "$LAYOUTS_LINE" = "none" ]; then NLAYOUTS=0
-  else NLAYOUTS="$(printf '%s' "$LAYOUTS_LINE" | awk -F', ' '{print NF}')"; fi
-  EXPECT_READY=no
-  if [ "$USAGE_LINE" = "3" ] && [ "$NLAYOUTS" -ge 2 ]; then EXPECT_READY=yes; fi
-  EXPECT_RC=1; [ "$EXPECT_READY" = yes ] && EXPECT_RC=0
   HAS_HINT=0; printf '%s\n' "$OUT" | grep -q '^hint: ' && HAS_HINT=1
-  C3_OK=1
   [ "$VERSION_LINE" = "version: 0.1.0" ] || C3_OK=0
-  [ -n "$CURRENT_LINE" ] || C3_OK=0
-  case "$USAGE_LINE" in ''|*[!0-9]*) [ "$USAGE_LINE" = unset ] || C3_OK=0 ;; esac
+  [ "$LAYOUTS_LINE" = "$IND_LAYOUTS" ] || C3_OK=0
+  [ "$CURRENT_LINE" = "$IND_CURRENT" ] || C3_OK=0
+  [ "$USAGE_LINE" = "$IND_USAGE" ] || C3_OK=0
   printf '%s\n' "$OUT" | grep -qx 'required: 3 (Start Dictation - Press 🌐 Twice)' || C3_OK=0
   [ "$READY_LINE" = "$EXPECT_READY" ] || C3_OK=0
   [ "$RC" -eq "$EXPECT_RC" ] || C3_OK=0
@@ -127,7 +119,7 @@ else
   if [ "$C3_OK" -eq 1 ]; then
     report_ok C3
   else
-    report_err C3 "rc=${RC} usage=${USAGE_LINE} layouts=${NLAYOUTS} ready=${READY_LINE} expect=${EXPECT_READY}"
+    report_err C3 "rc=${RC} usage=${USAGE_LINE}/${IND_USAGE} layouts=${LAYOUTS_LINE}/${IND_LAYOUTS} ready=${READY_LINE} expect=${EXPECT_READY}"
     printf '%s\n' "$OUT" >&2
   fi
 
@@ -176,13 +168,15 @@ fi
 # в tests/, чтобы сам поиск не краснел по своим строкам в корне.
 PAT_PRIV='TISUpdateFnUsageType|SkyLight|_Invalidate'
 PAT_NET='URLSession|NWConnection|socket\('
-if [ -d src ] && [ "$(rg -n "$PAT_PRIV" src ./*.sh 2>/dev/null | wc -l | tr -d ' ')" = 0 ]; then
+if [ -d src ] && [ "$(rg -n "$PAT_PRIV" src scripts ./*.sh 2>/dev/null | wc -l | tr -d ' ')" = 0 ]; then
   report_ok ST-1
 else
   report_err ST-1 "private API symbol found or src missing"
 fi
 ST2_HITS="$(rg -n "$PAT_NET" src 2>/dev/null | wc -l | tr -d ' ')"
-ST2_PATHS="$(rg -n '/Users/[a-z]+' src ./*.sh README.md 2>/dev/null | wc -l | tr -d ' ')"
+# Личный путь ловим без литерала в самом файле: префикс собран из двух кусков.
+ST2_PAT="/Us"'ers/[a-zA-Z]+'
+ST2_PATHS="$(rg -in "$ST2_PAT" src scripts ./*.sh README.md TESTING.md scenarios.md workflow.md tests/plans tests/tap_decider_tests.swift tests/layouts_probe.swift tests/run.sh 2>/dev/null | wc -l | tr -d ' ')"
 if [ -d src ] && [ "$ST2_HITS" = 0 ] && [ "$ST2_PATHS" = 0 ]; then
   report_ok ST-2
 else

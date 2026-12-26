@@ -61,23 +61,40 @@ fi
 
 ANYTHING=0
 for p in "${PLIST}" "${DEST}" "${LINK}" "${SNAP}"; do
-  [ -e "${p}" ] || [ -L "${p}" ] && ANYTHING=1
+  if [ -e "${p}" ] || [ -L "${p}" ]; then
+    ANYTHING=1
+  fi
 done
 if [ "${ANYTHING}" = 0 ]; then
   echo "нечего удалять"
   exit 0
 fi
 
-# Снять агента и добить свой процесс, если bootout его не дождался.
+# Снять агента, затем добить только свой процесс, если bootout его не дождался.
+# bootout первым: иначе KeepAlive поднимет убитый процесс снова. Файлы ниже
+# удаляются сразу после этого цикла, окна респавна не остаётся.
 if [ -e "${PLIST}" ]; then
   launchctl bootout "gui/$(id -u)" "${PLIST}" >/dev/null 2>&1 || true
 fi
 launchctl bootout "gui/$(id -u)/${LABEL}" >/dev/null 2>&1 || true
-PIDS="$(pgrep -f "${TARGET}" 2>/dev/null || true)"
-if [ -n "${PIDS}" ]; then
+for attempt in 1 2 3 4 5; do
+  OWN_PIDS=""
+  for pid in $(pgrep -f "${TARGET}" 2>/dev/null || true); do
+    # Чужой процесс под тот же шаблон не трогаем: путь исполняемого файла
+    # обязан совпасть с TARGET целиком (первый токен ps command=).
+    CMD="$(/bin/ps -p "${pid}" -o command= 2>/dev/null || true)"
+    EXE="$(printf '%s' "${CMD}" | awk '{print $1}')"
+    if [ "${EXE}" = "${TARGET}" ]; then
+      OWN_PIDS="${OWN_PIDS} ${pid}"
+    fi
+  done
+  if [ -z "${OWN_PIDS}" ]; then
+    break
+  fi
   # shellcheck disable=SC2086
-  kill ${PIDS} >/dev/null 2>&1 || true
-fi
+  kill ${OWN_PIDS} >/dev/null 2>&1 || true
+  sleep 1
+done
 
 # Откат настройки по снимку — до удаления снимка; ошибка defaults оставляет
 # снимок на месте для повтора.

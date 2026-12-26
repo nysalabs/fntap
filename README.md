@@ -56,15 +56,16 @@ The agent log is at `~/Library/Logs/FnTap/agent.log`.
   a modifier while holding 🌐 are left alone. FnTap does not switch layouts
   for them.
 - Holding 🌐 longer than 0.65 seconds is not a tap. Caps Lock does not cancel
-  a tap. Mouse clicks or other keys pressed after 🌐 cancel it.
+  a tap. Any other key, mouse click or modifier (⌘ ⌥ ⌃ ⇧) during the hold
+  cancels the tap, whether it was held before 🌐 or pressed after it.
 - Only enabled keyboard layouts are cycled; input methods and palettes are
   ignored.
 
 If the setting is not 3, FnTap does not switch layouts at all. That avoids the
 double switch you would get with `Change Input Source` (= 1), where macOS
-already switches and shows its panel on its own. If you set the Globe key to
-`Do Nothing` (= 0) instead, single taps work without the panel, but macOS will
-not start dictation on a double tap. Pick 3 to keep dictation.
+already switches and shows its panel on its own. `Do Nothing` (= 0) also
+disables FnTap, because the agent only acts when the setting is exactly 3.
+Use 3 to switch layouts without the panel and keep dictation on a double tap.
 
 ## CLI
 

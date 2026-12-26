@@ -9,44 +9,9 @@ MIN_MACOS="13.0"
 BUNDLE_ID="${BUNDLE_ID:-dev.nysalabs.fntap}"
 ARCH="$(uname -m)"
 
-# Дедлайн сборки: swiftc без прогресса может висеть часами, `timeout` в macOS
-# нет. swiftc запускается в своей группе процессов: по alarm группе идёт TERM,
-# через 2 с — KILL. SWIFTC_TIMEOUT уменьшает границу для быстрой проверки.
+# Дедлайн swiftc — общий хелпер scripts/swiftc_deadline.sh.
 SWIFTC_TIMEOUT="${SWIFTC_TIMEOUT:-300}"
-swiftc_with_deadline() {
-  local limit="$1"; shift
-  local label rc=0
-  if [ $((limit % 60)) -eq 0 ]; then label="$((limit / 60)) мин"; else label="${limit} с"; fi
-  perl -e '
-    use POSIX ();
-    use Errno qw(EINTR);
-    my $limit = shift @ARGV;
-    my $pid = fork();
-    exit 127 unless defined $pid;
-    if ($pid == 0) { POSIX::setpgid(0, 0); exec @ARGV; exit 127; }
-    POSIX::setpgid($pid, $pid);
-    my $timed_out = 0;
-    local $SIG{ALRM} = sub {
-      $timed_out = 1;
-      kill "TERM", -$pid;
-      sleep 2;
-      kill "KILL", -$pid;
-    };
-    alarm $limit;
-    my $r;
-    do { $r = waitpid($pid, 0); } while ($r == -1 && $! == EINTR);
-    my $status = $?;
-    alarm 0;
-    exit 142 if $timed_out;
-    exit($status >> 8) if (($status & 127) == 0);
-    exit(128 + ($status & 127));
-  ' -- "$limit" "$@" || rc=$?
-  if [ "$rc" -eq 142 ]; then
-    echo "сборка зависла: swiftc без прогресса ${label}" >&2
-    return 1
-  fi
-  return "$rc"
-}
+. ./scripts/swiftc_deadline.sh
 
 mkdir -p build
 TMP_BIN="build/fntap.tmp.$$"

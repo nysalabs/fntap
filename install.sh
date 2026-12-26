@@ -48,6 +48,10 @@ else
     echo "install.sh: FnTap.app собран с id '${APP_ID}', а нужен '${BUNDLE_ID}'. Соберите ./build.sh." >&2
     exit 1
   fi
+  if [ ! -x "FnTap.app/Contents/MacOS/fntap" ]; then
+    echo "install.sh: FnTap.app/Contents/MacOS/fntap не исполняемый. Соберите ./build.sh." >&2
+    exit 1
+  fi
 fi
 
 # Битый существующий plist — ошибка до правок (IT-5).
@@ -107,29 +111,27 @@ if ! mv "${STAGE}" "${DEST}"; then
 fi
 rm -rf "${OLD}"
 
+# Plist собирает PlistBuddy: пути со спецсимволами XML экранировать не нужно.
+# Lint временного файла — до mv: битый plist не должен остаться в LaunchAgents.
 PLIST_TMP="${PLIST}.tmp.$$"
-cat > "${PLIST_TMP}" <<PLIST
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>Label</key><string>${LABEL}</string>
-  <key>ProgramArguments</key>
-  <array><string>${TARGET}</string></array>
-  <key>RunAtLoad</key><true/>
-  <key>KeepAlive</key><true/>
-  <key>StandardOutPath</key><string>${LOG}</string>
-  <key>StandardErrorPath</key><string>${LOG}</string>
-  <key>ProcessType</key><string>Interactive</string>
-</dict>
-</plist>
-PLIST
-mv "${PLIST_TMP}" "${PLIST}"
-
-if ! plutil -lint "${PLIST}" >/dev/null 2>&1; then
-  echo "install.sh: новый plist не проходит plutil -lint: ${PLIST}" >&2
+rm -f "${PLIST_TMP}"
+plutil -create xml1 "${PLIST_TMP}" >/dev/null
+/usr/libexec/PlistBuddy \
+  -c "Add :Label string ${LABEL}" \
+  -c "Add :ProgramArguments array" \
+  -c "Add :ProgramArguments:0 string ${TARGET}" \
+  -c "Add :RunAtLoad bool true" \
+  -c "Add :KeepAlive bool true" \
+  -c "Add :StandardOutPath string ${LOG}" \
+  -c "Add :StandardErrorPath string ${LOG}" \
+  -c "Add :ProcessType string Interactive" \
+  "${PLIST_TMP}"
+if ! plutil -lint "${PLIST_TMP}" >/dev/null 2>&1; then
+  echo "install.sh: новый plist не проходит plutil -lint, в LaunchAgents не ставлю: ${PLIST_TMP}" >&2
+  rm -f "${PLIST_TMP}"
   exit 1
 fi
+mv "${PLIST_TMP}" "${PLIST}"
 
 BOOTSTRAPPED=0
 for attempt in 1 2; do
