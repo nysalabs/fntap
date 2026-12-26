@@ -1,6 +1,6 @@
-# FnTap
-
 English | [Русский](README.ru.md)
+
+# FnTap
 
 Switch macOS keyboard layouts with one tap of the Globe (🌐 / fn) key. No wide
 input-source popup, no HUD, no delay, and the first typed character stays in the
