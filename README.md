@@ -1,5 +1,7 @@
 # FnTap
 
+English | [Русский](README.ru.md)
+
 Switch macOS keyboard layouts with one tap of the Globe (🌐 / fn) key. No wide
 input-source popup, no HUD, no delay, and the first typed character stays in the
 right layout.
@@ -64,27 +66,6 @@ Detailed guides are in the [FnTap wiki](https://github.com/nysalabs/fntap/wiki):
   how FnTap compares with QuietGlobe and Globe Switcher.
 - [Building from source](https://github.com/nysalabs/fntap/wiki/Building):
   `build.sh`, tests, release script.
-- [По-русски](https://github.com/nysalabs/fntap/wiki/Russian): как убрать плашку
-  переключения раскладки по Globe.
-
-## По-русски
-
-Если вас раздражает плашка переключения раскладки по Globe (🌐), FnTap убирает
-её и переключает раскладку по одному тапу. Первый набранный символ остаётся в
-новой раскладке. Сочетания Fn+E, Fn+Delete, стрелки, F-клавиши и диктовка по
-двойному тапу работают как обычно.
-
-```bash
-brew tap nysalabs/tap
-brew trust nysalabs/tap
-brew install nysalabs/tap/fntap
-fntap start
-```
-
-Работает без Accessibility и Input Monitoring: агент не перехватывает нажатия
-и не ходит в сеть. `fntap stop` возвращает прежнюю настройку и останавливает
-агента.
-Полное руководство: [убрать плашку Globe на macOS](https://github.com/nysalabs/fntap/wiki/Russian).
 
 ## Limitations
 

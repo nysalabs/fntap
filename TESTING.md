@@ -206,7 +206,7 @@ hint: <путь в System Settings>   (только когда ready: no)
 |---|---|---|
 | ST-1 | SPI настройки — только в `tools/fnusage.c` (решение владельца 2026-12-26): в `src/ scripts/ *.sh` символов `TISUpdateFnUsageType|TISGetFnUsageType|SkyLight|_Invalidate` нет; в бинаре агента `nm -u FnTap.app/Contents/MacOS/fntap` их нет; по дереву литерал встречается только в `tools/fnusage.c` и документах/тестах (`tests/run.sh`, этот файл, README, scenarios, workflow, bugs.md, plans; BASE-1 26.12) | машинно |
 | ST-2 | Нет сети: `rg -n 'URLSession|NWConnection|socket\(' src/` пуст; нет личных путей (с учётом регистра, шаблон собирается в `tests/run.sh` без литерала): по `src/ scripts/ tools/ *.sh README.md TESTING.md scenarios.md workflow.md bugs.md tests/plans/ tests/*_tests.swift tests/layouts_probe.swift tests/it_driver.sh tests/it_ss.sh tests/it_race.sh tests/it_hs.sh tests/it_stop.sh tests/lib.sh tests/run.sh` пуст | машинно |
-| ST-3 | `LICENSE` (MIT), `scripts/release.sh` есть, `install.sh`/`uninstall.sh` отсутствуют; `README.md` (английский и русский раздел) содержит команды Homebrew (`brew tap`/`brew install nysalabs/tap/fntap`, `brew uninstall fntap`), `fntap start`/`stop`/`--check` и ссылки на GitHub Wiki (миграция с прежних скриптов, отличия от QuietGlobe/Globe Switcher, остальные разделы; 9 страниц вики); `bugs.md`, `scenarios.md`, `workflow.md`, этот `TESTING.md` заполнены; `git log --oneline -1` в `apps/fntap` есть, `git status --short` чист | машинно |
+| ST-3 | `LICENSE` (MIT), `scripts/release.sh` есть, `install.sh`/`uninstall.sh` отсутствуют; `README.md` (английский; русская версия в `README.ru.md`, в шапке обоих переключатель `English | Русский`) содержит команды Homebrew (`brew tap`/`brew install nysalabs/tap/fntap`, `brew uninstall fntap`), `fntap start`/`stop`/`--check` и ссылки на GitHub Wiki (миграция с прежних скриптов, отличия от QuietGlobe/Globe Switcher, остальные разделы; 9 страниц вики); `bugs.md`, `scenarios.md`, `workflow.md`, этот `TESTING.md` заполнены; `git log --oneline -1` в `apps/fntap` есть, `git status --short` чист | машинно |
 
 ## Что машинно, что — нажатия владельца
 
@@ -341,7 +341,7 @@ REL-5 (исполнение среза x86_64 на Intel) не гонялся �
 | P16. CLI прежних режимов и отказы | `--check`/`--version`/`--debug` без изменений; лишний аргумент и неизвестная команда — код 2 | CL-1–CL-4 | покрыт: C1–C5, CL-1–CL-4 ok |
 | P17. Универсальная сборка и архив | Оба бинаря arm64+x86_64; `release.sh` даёт плоский архив и `.sha256` | REL-1–REL-4, REL-6 | частично: REL-2–REL-4/REL-6 и REL-1 ok (5 прогонов); REL-5 — среда Intel |
 | P18. Живой путь после brew | `start` поднимает настоящий агент, `--check` — `ready: yes`, `stop` возвращает прежнюю настройку и не удаляет пакет | PUB-4; REL-5 — x86_64 на Intel | покрыт 26.12: PUB-4 ok; REL-5 — нужен человек: среда Intel |
-| P19. Документация и граница SPI | README — установка, `start`/`stop`, ссылки на вики; scenarios S4/S7, A7/A8, workflow К4; скрипты удалены | DOC-1–DOC-3, BASE-1 | покрыт машинно: ST-1/ST-2/ST-3 ok; README и вики — шаг 6а |
+| P19. Документация и граница SPI | `README.md` и `README.ru.md` — переключатель языков в шапке, установка, `start`/`stop`, ссылки на вики; scenarios S4/S7, A7/A8, workflow К4; скрипты удалены | DOC-1–DOC-3, BASE-1 | покрыт машинно: ST-1/ST-2/ST-3 ok; README и вики — шаг 6а |
 
 ### Кейсы CLI (`tests/run.sh`)
 
@@ -441,8 +441,8 @@ REL-5 (исполнение среза x86_64 на Intel) не гонялся �
 | PUB-3 | `brew install nysalabs/tap/fntap`, затем `--version`/`--check` | Бинарь и helper в prefix исполняемы без сборки; `--check` прежний контракт только чтением. Пройдено 26.12: `fntap 0.1.0`, `ready: yes` |
 | PUB-4 | Живые `start` → `--check` (`ready: yes`, код 0) → `stop` | Значение 3 при агенте; после `stop` значение вернулось к снятому до старта, агент/plist/снимок убраны, бинари Homebrew на месте. Пройдено 26.12 на машине владельца (миграция с прежней установки, см. абзац выше) |
 
-Английский README получает вердикт reviewer (ворота 6а) до публикации
-PUB-1–PUB-4. PUB-3/PUB-4 меняют живой Homebrew и реальный LaunchAgent —
+`README.md`, `README.ru.md` и страница вики `Russian` получают вердикт reviewer
+(ворота 6а) до публикации PUB-1–PUB-4. PUB-3/PUB-4 меняют живой Homebrew и реальный LaunchAgent —
 отдельной строкой шага 5 с уборкой после.
 
 ### Документация и база
@@ -450,7 +450,7 @@ PUB-1–PUB-4. PUB-3/PUB-4 меняют живой Homebrew и реальный 
 | ID | Проверка | Ожидание |
 |---|---|---|
 | BASE-1 | ST-1 на базе: `bugs.md:47,51` вне списка разрешённых документов | Выполнено в шаге 3 (`d6db32b`): `bugs.md` в исключениях теста; `ST-1 ok` 26.12 без правок продукта |
-| DOC-1 | `scenarios.md`, `workflow.md`, `README.md`, дерево после шага 3 | `install.sh`/`uninstall.sh` отсутствуют (ST-3); scenarios S1–S7, A1–A8, G11–G22 (S4 — Homebrew, S7 — start/stop); workflow К4; README — brew/`start`/`stop` и ссылки на вики, подробности (how it works, CLI, миграция, отличия, сборка) в GitHub Wiki |
+| DOC-1 | `scenarios.md`, `workflow.md`, `README.md`, `README.ru.md`, дерево после шага 3 | `install.sh`/`uninstall.sh` отсутствуют (ST-3); scenarios S1–S7, A1–A8, G11–G22 (S4 — Homebrew, S7 — start/stop); workflow К4; `README.md` (английский) и `README.ru.md` (русский) с переключателем `English \| Русский` в шапке — brew/`start`/`stop` и ссылки на вики, подробности (how it works, CLI, миграция, отличия, сборка) в GitHub Wiki, включая русскую страницу `Russian` |
 | DOC-2 | Статика после шага 3 | SPI только `tools/fnusage.c`; сети и личных путей нет, включая `scripts/release.sh` в списке ST-2 |
 | DOC-3 | Версия согласована | `0.1.0` в коде, теге, имени архива в `build/dist/` и url formula |
 
