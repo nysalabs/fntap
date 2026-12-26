@@ -118,6 +118,35 @@ C=0
 grep -q '^BHELPERS set 3' "${J6B}" 2>/dev/null || C=1
 chk HS-6b "${C}" "rc=${RC} err=$(cat "${WORK}/hs6b.err")"
 
+# HS-6c: кандидат libexec — каталог с битом x: пропущен к Helpers, не «выбран».
+reset_state 1
+D6="${WORK}/hs6c"; mkdir -p "${D6}/bin" "${D6}/libexec/fntap-fnusage"
+cp "${BIN}" "${D6}/bin/fntap"; chmod +x "${D6}/bin/fntap"
+J6C="${WORK}/journals/hs6c.log"
+make_layout_helper "${D6}/Helpers/fntap-fnusage" BHELPERS "${J6C}"
+BIN_UNDER_TEST="${D6}/bin/fntap"; HELPER_MODE=unset
+run_fntap start >"${WORK}/hs6c.out" 2>"${WORK}/hs6c.err"; RC=$?
+C=0
+[ "${RC}" -eq 0 ] || C=1
+grep -q '^BHELPERS set 3' "${J6C}" 2>/dev/null || C=1
+chk HS-6c "${C}" "rc=${RC} err=$(cat "${WORK}/hs6c.err")"
+
+# HS-5dir: env указывает на каталог — эксклюзивный отказ до снимка, сосед не вызван.
+reset_state 2
+D5d="${WORK}/hs5dir"; mkdir -p "${D5d}"
+cp "${BIN}" "${D5d}/fntap"; chmod +x "${D5d}/fntap"
+J5d="${WORK}/journals/hs5dir.log"
+make_layout_helper "${D5d}/fntap-fnusage" NEIGHBOR "${J5d}"
+mkdir -p "${WORK}/hs5dir-envdir"
+BIN_UNDER_TEST="${D5d}/fntap"; HELPER_MODE=env; HELPER_PATH="${WORK}/hs5dir-envdir"
+run_fntap start >"${WORK}/hs5dir.out" 2>"${WORK}/hs5dir.err"; RC=$?
+C=0
+[ "${RC}" -eq 1 ] || C=1
+grep -qi 'helper' "${WORK}/hs5dir.err" || C=1
+[ ! -s "${J5d}" ] || C=1
+[ "$(snap_get)" = "absent" ] || C=1
+chk HS-5dir "${C}" "rc=${RC} err=$(cat "${WORK}/hs5dir.err")"
+
 # HS-7/HS-8/HS-9: Cellar — канонический <prefix>/bin/fntap.
 make_cellar_layout() {
   # $1 prefix; создаёт Cellar/bin/fntap, libexec-stub и симлинк bin/fntap.

@@ -206,7 +206,7 @@ hint: <путь в System Settings>   (только когда ready: no)
 |---|---|---|
 | ST-1 | SPI настройки — только в `tools/fnusage.c` (решение владельца 2026-12-26): в `src/ scripts/ *.sh` символов `TISUpdateFnUsageType|TISGetFnUsageType|SkyLight|_Invalidate` нет; в бинаре агента `nm -u FnTap.app/Contents/MacOS/fntap` их нет; по дереву литерал встречается только в `tools/fnusage.c` и документах/тестах (`tests/run.sh`, этот файл, README, scenarios, workflow, bugs.md, plans; BASE-1 26.12) | машинно |
 | ST-2 | Нет сети: `rg -n 'URLSession|NWConnection|socket\(' src/` пуст; нет личных путей (с учётом регистра, шаблон собирается в `tests/run.sh` без литерала): по `src/ scripts/ tools/ *.sh README.md TESTING.md scenarios.md workflow.md bugs.md tests/plans/ tests/*_tests.swift tests/layouts_probe.swift tests/it_driver.sh tests/it_ss.sh tests/it_race.sh tests/it_hs.sh tests/it_stop.sh tests/lib.sh tests/run.sh` пуст | машинно |
-| ST-3 | `LICENSE` (MIT), `scripts/release.sh` есть, `install.sh`/`uninstall.sh` отсутствуют; `README.md` (английский) описывает установку через Homebrew (`brew tap`/`brew install nysalabs/tap/fntap`), `fntap start`/`stop`/`--check`, `brew uninstall fntap`, миграцию с прежних скриптов, отличия от QuietGlobe/Globe Switcher), `bugs.md`, `scenarios.md`, `workflow.md`, этот `TESTING.md` заполнены; `git log --oneline -1` в `apps/fntap` есть, `git status --short` чист | машинно |
+| ST-3 | `LICENSE` (MIT), `scripts/release.sh` есть, `install.sh`/`uninstall.sh` отсутствуют; `README.md` (английский) описывает установку через Homebrew (`brew tap`/`brew install nysalabs/tap/fntap`), `fntap start`/`stop`/`--check`, `brew uninstall fntap`, миграцию с прежних скриптов, отличия от QuietGlobe/Globe Switcher, `bugs.md`, `scenarios.md`, `workflow.md`, этот `TESTING.md` заполнены; `git log --oneline -1` в `apps/fntap` есть, `git status --short` чист | машинно |
 
 ## Что машинно, что — нажатия владельца
 
@@ -365,7 +365,8 @@ TIS через `--check`. Машинная часть спайка — заме�
 | SS-18 | `plutil` не исполняемый на первом запуске | Код 1 с именем plutil, stdout пуст; снимок создан; helper не вызван, store прежний; plist не установлен |
 | SS-19 | `defaults` не исполняемый первым в PATH | Preflight: код 1 с именем defaults до снимка; снимок не создан; helper не вызван |
 | SS-20 | Текущее значение `9`, затем `-1` | Каждый: код 1 до снимка; снимка нет; helper не вызван; store прежний |
-| SS-21 | `defaults read` отдаёт прежнее значение две попытки, третью — 3 | `start` успешен опросом внутри 5 попыток; helper один раз; store=3 |
+| SS-21 | После записи helper'ом `defaults read` отдаёт прежнее значение первые три poll-попытки, четвёртую — 3 (лаг считается только после helper'а) | `start` успешен ровно на 4-й poll-попытке в пределах 5; предел 2 попыток — красный; helper один раз; store=3 |
+| SS-22 | `defaults read` пишет ~96 КБ в stderr на каждое чтение | `start` успешен: stdout/stderr внешних команд читаются конкурентно, процесс не вешает `start` |
 | HS-1 | App-раскладка, env побеждает `Contents/Helpers` | Вызван только env-stub |
 | HS-2 | Brew-раскладка `<prefix>/bin`+`<prefix>/libexec`, env нет | Вызван `libexec`-stub; `started:`/plist — `<prefix>/bin/fntap`; в fake HOME нет копии приложения и симлинка `~/.local/bin/fntap` |
 | HS-3 | App-раскладка без env | Вызван stub из `Contents/Helpers` |

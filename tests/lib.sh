@@ -14,6 +14,7 @@ reset_modes() {
   FAKE_LAUNCHCTL_MODE=off
   FAKE_DEFAULTS_DELETE_FAIL=0
   FAKE_READ_LAG=0
+  FAKE_READ_NOISE=0
   LAG_VALUE_FILE=""
   HELPER_RELEASE_FILE=""
   HELPER_MODE=env
@@ -105,7 +106,7 @@ bootout_test_label() {
 
 reset_journals() {
   rm -f "${STORE}.calls" "${STORE}.helper-calls" "${STORE}.launchctl-calls" "${STORE}.order" \
-    "${STORE}.lag-count"
+    "${STORE}.lag-count" "${STORE}.lag-started"
 }
 
 reset_state() {
@@ -139,6 +140,7 @@ run_fntap() {
     FAKE_LAUNCHCTL_MODE="${FAKE_LAUNCHCTL_MODE}"
     FAKE_DEFAULTS_DELETE_FAIL="${FAKE_DEFAULTS_DELETE_FAIL}"
     FAKE_READ_LAG="${FAKE_READ_LAG}"
+    FAKE_READ_NOISE="${FAKE_READ_NOISE}"
     FAKE_LAG_VALUE_FILE="${LAG_VALUE_FILE}"
     FAKE_HELPER_RELEASE="${HELPER_RELEASE_FILE}"
   )
@@ -228,8 +230,16 @@ alive_plist() {
 }
 case "${1:-}" in
   read)
+    noise="${FAKE_READ_NOISE:-0}"
+    if [ "${noise}" -gt 0 ] 2>/dev/null; then
+      i=0
+      while [ "${i}" -lt "${noise}" ]; do
+        echo "noise ${i} padding padding padding" >&2
+        i=$((i + 1))
+      done
+    fi
     lag="${FAKE_READ_LAG:-0}"
-    if [ "${lag}" -gt 0 ] 2>/dev/null && [ -n "${FAKE_LAG_VALUE_FILE:-}" ] && [ -f "${FAKE_LAG_VALUE_FILE}" ]; then
+    if [ "${lag}" -gt 0 ] 2>/dev/null && [ -f "${store}.lag-started" ] && [ -n "${FAKE_LAG_VALUE_FILE:-}" ] && [ -f "${FAKE_LAG_VALUE_FILE}" ]; then
       cfile="${store}.lag-count"; c=0
       [ -f "${cfile}" ] && c="$(cat "${cfile}")"
       c=$((c + 1)); printf '%s' "${c}" > "${cfile}"
@@ -303,6 +313,7 @@ launchctl print "gui/$(id -u)/${lbl}" >/dev/null 2>&1 && alive=1
 [ -f "${HOME}/Library/LaunchAgents/${lbl}.plist" ] && plist=1
 printf '%s alive=%s plist=%s\n' "$*" "${alive}" "${plist}" >> "${store}.helper-calls"
 printf 'helper %s alive=%s plist=%s\n' "$*" "${alive}" "${plist}" >> "${store}.order"
+if [ "${FAKE_READ_LAG:-0}" -gt 0 ] 2>/dev/null; then : > "${store}.lag-started"; fi
 case "${FAKE_HELPER_MODE:-ok}" in
   fail)
     echo "stub helper: set failed" >&2

@@ -109,7 +109,7 @@ Use 3 to switch layouts without the panel and keep dictation on a double tap.
 | Command | Result |
 |---|---|
 | `fntap start` | save the current Globe setting once, set it to 3 via the helper, load the LaunchAgent; code 0 on success, 1 on failure |
-| `fntap stop` | restore the saved setting, unload the agent, remove plist and snapshot; prints `not running` when nothing is installed |
+| `fntap stop` | restore the saved setting, unload the agent, remove plist and snapshot; prints `not running` when nothing is running |
 | `fntap` | runs the agent in the foreground |
 | `fntap --debug` | runs the agent and prints events and decisions to stderr |
 | `fntap --check` | prints layouts, current layout, `AppleFnUsageType`, required value and readiness; exits 0 when ready, 1 otherwise; changes nothing |
@@ -125,29 +125,47 @@ agents would both react to the same tap. To debug, stop the agent first
 
 ## Migrating from the old shell scripts
 
-Installations before the Homebrew release used the project's old shell scripts
-(`install.sh` / `uninstall.sh`), which put a copy of the app in
-`~/Applications/FnTap.app` and a symlink at `~/.local/bin/fntap`. If such an
-installation is still active, migrate in this order:
+Installations before the Homebrew release used the project's old shell scripts,
+which put a copy of the app in `~/Applications/FnTap.app`, a symlink at
+`~/.local/bin/fntap`, and the same LaunchAgent plist and Globe-setting snapshot
+that `fntap start`/`stop` use today. Migrate in this order:
 
-1. Run the old uninstaller with restore while the old installation is still in
-   place, so the Globe setting returns to its pre-FnTap value:
-
-   ```bash
-   ./uninstall.sh --restore-fn
-   ```
-
-2. Install the Homebrew build and start it:
+1. Install the Homebrew build:
 
    ```bash
    brew tap nysalabs/tap
    brew trust nysalabs/tap
    brew install nysalabs/tap/fntap
-   fntap start
    ```
 
-3. Remove any leftovers by hand if they remain:
-   `~/Applications/FnTap.app` and `~/.local/bin/fntap`.
+2. Stop the old installation with the new binary, invoked by its full
+   Homebrew path so the old `~/.local/bin/fntap` symlink cannot shadow it if
+   `~/.local/bin` precedes the Homebrew prefix in your `PATH`. `fntap stop`
+   understands the snapshot and plist left by the old scripts: it restores the
+   Globe setting from that snapshot and unloads the old LaunchAgent, whose
+   plist it removes:
+
+   ```bash
+   "$(brew --prefix)/bin/fntap" stop
+   ```
+
+   If it prints `not running`, the old agent is already gone; continue anyway.
+
+3. Remove the old copies by hand **before** the first `fntap start`, so no
+   plist can point at the deleted app and the old symlink cannot shadow the
+   Homebrew binary if `~/.local/bin` precedes the Homebrew prefix in your
+   `PATH`:
+
+   ```bash
+   rm -rf ~/Applications/FnTap.app ~/.local/bin/fntap
+   ```
+
+4. Start FnTap. The snapshot now saves the already restored setting, so a
+   later `fntap stop` returns to exactly that value:
+
+   ```bash
+   fntap start
+   ```
 
 ## How it works
 

@@ -133,10 +133,13 @@ C=0
 chk SS-8 "${C}" "rc=${RC} snap=$(snap_get)"
 
 # SS-9: helper выходит 0, но значение не пишет (агент есть) — код 1 после опроса.
+# Дельта чтений defaults = 1 preflight + 5 poll-попыток: предел 2 попыток краснит.
 printf '1\n' > "${SNAP}"
 store_set 2
 FAKE_HELPER_MODE=noop
+R0="$(count_matching "${CALLS}" '^read ')"
 run_fntap start >"${WORK}/ss9.out" 2>"${WORK}/ss9.err"; RC=$?
+R1="$(count_matching "${CALLS}" '^read ')"
 C=0
 [ "${RC}" -eq 1 ] || C=1
 [ ! -s "${WORK}/ss9.out" ] || C=1
@@ -144,7 +147,8 @@ C=0
 [ "$(file_sum "${PLIST}")" = "${PLIST_SUM0}" ] || C=1
 [ "$(store_get)" = "2" ] || C=1
 [ "$(proc_count_exe "${BIN}")" = "1" ] || C=1
-chk SS-9 "${C}" "rc=${RC} err=$(cat "${WORK}/ss9.err")"
+[ "$((R1 - R0))" = "6" ] || C=1
+chk SS-9 "${C}" "rc=${RC} reads=$((R1 - R0)) err=$(cat "${WORK}/ss9.err")"
 
 # SS-10: helper не пишет, агента нет — код 1, снимок создан, plist нет.
 reset_state 1

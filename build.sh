@@ -37,8 +37,14 @@ rm -rf "$TMPD"
 trap - EXIT
 
 chmod +x build/fntap build/fntap-fnusage
-codesign --force --sign - build/fntap >/dev/null 2>&1
-codesign --force --sign - build/fntap-fnusage >/dev/null 2>&1
+if ! codesign --force --sign - build/fntap 2>&1 >/dev/null; then
+  echo "build.sh: codesign failed for build/fntap" >&2
+  exit 1
+fi
+if ! codesign --force --sign - build/fntap-fnusage 2>&1 >/dev/null; then
+  echo "build.sh: codesign failed for build/fntap-fnusage" >&2
+  exit 1
+fi
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Helpers"

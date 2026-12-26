@@ -72,6 +72,39 @@ func removeFileIfExists(_ path: String, _ what: String) throws {
   }
 }
 
+struct StopStateUnderLock {
+  var snapshot: FnUsage?
+  var printed: PrintResult
+  var plistExists: Bool
+}
+
+/// Снимок, состояние launchd и plist под lock: до-lock картина могла устареть.
+func rereadStopState(_ ctx: LifecycleContext) throws -> StopStateUnderLock {
+  let current = try readSnapshot(at: ctx.snapPath)
+  let printedNow = launchctlPrint(ctx)
+  guard printedNow.launched else {
+    throw lcError("launchctl command failed to launch while checking the agent")
+  }
+  let plistExistsNow = FileManager.default.fileExists(atPath: ctx.plistPath)
+  return StopStateUnderLock(snapshot: current, printed: printedNow, plistExists: plistExistsNow)
+}
+
+/// Восстановление настройки из снимка; возвращает текст второй строки stdout.
+func restoreStopValue(_ ctx: LifecycleContext, _ value: FnUsage) throws -> String {
+  switch value {
+  case .unset:
+    try restoreUnset()
+    return "unset"
+  case .value(let n):
+    let helper = try findHelper(resolvedDir: ctx.resolvedDir)
+    try runHelperSet(helper, n)
+    guard pollEquals(.value(n)) else {
+      throw lcError("AppleFnUsageType did not become \(n) after helper restore")
+    }
+    return String(n)
+  }
+}
+
 func runStopCommand() -> Int32 {
   do {
     let ctx = makeLifecycleContext()
@@ -81,29 +114,26 @@ func runStopCommand() -> Int32 {
     guard printed.launched else {
       throw lcError("launchctl command failed to launch while checking the agent")
     }
-    if snapshot == nil && !plistExists && !printed.loaded {
+    // Быстрый выход без lock — только в девственном HOME (каталога снимка
+    // нет, STOP-4); иначе решение «not running» принимаем под lock ниже.
+    if snapshot == nil && !plistExists && !printed.loaded
+        && !FileManager.default.fileExists(atPath: ctx.snapDir) {
       writeStdout("not running")
       return 0
     }
     let lock = try acquireLock(ctx)
     defer { _ = lock.fd }
-    let current = try readSnapshot(at: ctx.snapPath)
+    let state = try rereadStopState(ctx)
+    let current = state.snapshot
+    if current == nil && !state.plistExists && !state.printed.loaded {
+      writeStdout("not running")
+      return 0
+    }
     var resultText = "unchanged"
     if let value = current {
-      switch value {
-      case .unset:
-        try restoreUnset()
-        resultText = "unset"
-      case .value(let n):
-        let helper = try findHelper(resolvedDir: ctx.resolvedDir)
-        try runHelperSet(helper, n)
-        guard pollEquals(.value(n)) else {
-          throw lcError("AppleFnUsageType did not become \(n) after helper restore")
-        }
-        resultText = String(n)
-      }
+      resultText = try restoreStopValue(ctx, value)
     }
-    if printed.loaded {
+    if state.printed.loaded {
       let r = runTool("launchctl", ["bootout", serviceDomain(ctx)])
       guard r.launched else {
         throw lcError("launchctl command failed to launch while removing the agent")

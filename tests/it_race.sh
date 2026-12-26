@@ -159,10 +159,12 @@ run_fntap start >"${WORK}/ss20.out" 2>"${WORK}/ss20.err"; RC=$?
 { [ "${RC}" -eq 1 ] && [ "$(snap_get)" = "absent" ] && [ "$(store_get)" = "-1" ]; } || C=1
 chk SS-20 "${C}" "rc=${RC} err=$(cat "${WORK}/ss20.err")"
 
-# SS-21: defaults read отстаёт две попытки — опрос успевает внутри 5.
+# SS-21: после записи helper'ом defaults read отстаёт ровно на три poll-попытки.
+# Лаг считается только после helper'а (preflight-чтение не в счёт), успех —
+# на 4-й попытке опроса из 5; предел 2 попыток этот кейс краснит.
 reset_state 1
 LAG_VALUE_FILE="${WORK}/lag-value"; printf '1' > "${LAG_VALUE_FILE}"
-FAKE_READ_LAG=2
+FAKE_READ_LAG=3
 run_fntap start >"${WORK}/ss21.out" 2>"${WORK}/ss21.err"; RC=$?
 C=0
 [ "${RC}" -eq 0 ] || C=1
@@ -170,7 +172,21 @@ start_stdout_ok "${WORK}/ss21.out" "${BIN}" "${PLIST}" || C=1
 [ "$(helper_set_count 3)" = "1" ] || C=1
 [ "$(store_get)" = "3" ] || C=1
 [ "$(snap_get)" = "1" ] || C=1
-chk SS-21 "${C}" "rc=${RC} err=$(cat "${WORK}/ss21.err")"
+[ "$(cat "${STORE}.lag-count" 2>/dev/null)" = "4" ] || C=1
+chk SS-21 "${C}" "rc=${RC} lag=$(cat "${STORE}.lag-count" 2>/dev/null) err=$(cat "${WORK}/ss21.err")"
+
+# SS-22: defaults read пишет ~96 КБ шума в stderr на каждое чтение (больше
+# буфера пайпа) — конкурентное чтение stdout/stderr не вешает start.
+reset_state 1
+FAKE_READ_NOISE=3000
+run_fntap start >"${WORK}/ss22.out" 2>"${WORK}/ss22.err"; RC=$?
+C=0
+[ "${RC}" -eq 0 ] || C=1
+start_stdout_ok "${WORK}/ss22.out" "${BIN}" "${PLIST}" || C=1
+[ "$(helper_set_count 3)" = "1" ] || C=1
+[ "$(store_get)" = "3" ] || C=1
+[ "$(snap_get)" = "1" ] || C=1
+chk SS-22 "${C}" "rc=${RC} err=$(cat "${WORK}/ss22.err")"
 
 
 printf 'SUMMARY ok=%s err=%s work=%s\n' "${PASS}" "${FAIL}" "${WORK}"

@@ -55,12 +55,21 @@ func standardizedAbsolute(_ path: String) -> String {
   return URL(fileURLWithPath: joined).standardized.path
 }
 
+/// Исполняемый именно файл: каталог с битом x кандидатом не считается.
+func isExecutableRegularFile(_ path: String) -> Bool {
+  var isDir = ObjCBool(false)
+  let fm = FileManager.default
+  return fm.fileExists(atPath: path, isDirectory: &isDir)
+    && !isDir.boolValue
+    && fm.isExecutableFile(atPath: path)
+}
+
 func findExecutableInPATH(_ name: String) -> String? {
   let pathEnv = ProcessInfo.processInfo.environment["PATH"] ?? ""
   for entry in pathEnv.split(separator: ":", omittingEmptySubsequences: false) {
     let dir = entry.isEmpty ? "." : String(entry)
     let candidate = standardizedAbsolute(dir + "/" + name)
-    if FileManager.default.isExecutableFile(atPath: candidate) {
+    if isExecutableRegularFile(candidate) {
       return candidate
     }
   }
@@ -130,12 +139,11 @@ func ensureDirectory(_ path: String, _ what: String) throws {
 }
 
 /// Поиск helper по порядку CT-2; env-вариант эксклюзивен, файловые
-/// кандидаты засчитываются только исполняемыми файлами.
+/// кандидаты засчитываются только исполняемыми файлами (не каталогами).
 func findHelper(resolvedDir: String) throws -> String {
-  let fm = FileManager.default
   let env = ProcessInfo.processInfo.environment["FNTAP_FNUSAGE_HELPER"] ?? ""
   if !env.isEmpty {
-    if fm.isExecutableFile(atPath: env) {
+    if isExecutableRegularFile(env) {
       return env
     }
     throw lcError("helper from FNTAP_FNUSAGE_HELPER is not executable: \(env)")
@@ -147,7 +155,7 @@ func findHelper(resolvedDir: String) throws -> String {
   ]
   for rel in candidates {
     let path = standardizedAbsolute(resolvedDir + "/" + rel)
-    if fm.isExecutableFile(atPath: path) {
+    if isExecutableRegularFile(path) {
       return path
     }
   }

@@ -11,6 +11,7 @@ struct ToolResult {
   var exitCode: Int32
   var stdout: String
   var stderr: String
+  var timedOut: Bool = false
 }
 
 enum ToolLocation {
@@ -39,6 +40,31 @@ func locateTool(_ name: String) -> ToolLocation {
   return .missing
 }
 
+final class PipeDataBox {
+  private var data = Data()
+  private let lock = NSLock()
+  func append(_ chunk: Data) {
+    lock.lock()
+    data.append(chunk)
+    lock.unlock()
+  }
+  func snapshot() -> Data {
+    lock.lock()
+    defer { lock.unlock() }
+    return data
+  }
+}
+
+func drainPipe(_ handle: FileHandle, into box: PipeDataBox) {
+  while true {
+    let chunk = handle.readData(ofLength: 8192)
+    if chunk.isEmpty { break }
+    box.append(chunk)
+  }
+}
+
+/// Запуск с конкурентным чтением stdout/stderr и таймаутом 60 с:
+/// многословный или зависший процесс не вешает start/stop под flock.
 func runExecutable(_ path: String, _ args: [String]) -> ToolResult {
   let proc = Process()
   proc.executableURL = URL(fileURLWithPath: path)
@@ -52,15 +78,40 @@ func runExecutable(_ path: String, _ args: [String]) -> ToolResult {
   } catch {
     return ToolResult(launched: false, exitCode: 1, stdout: "", stderr: "")
   }
+  let outBox = PipeDataBox()
+  let errBox = PipeDataBox()
+  let outThread = Thread { drainPipe(outPipe.fileHandleForReading, into: outBox) }
+  let errThread = Thread { drainPipe(errPipe.fileHandleForReading, into: errBox) }
+  outThread.start()
+  errThread.start()
+  let deadline = Date().addingTimeInterval(60)
+  while proc.isRunning && Date() < deadline {
+    Thread.sleep(forTimeInterval: 0.05)
+  }
+  var timedOut = false
+  if proc.isRunning {
+    timedOut = true
+    proc.terminate()
+    let grace = Date().addingTimeInterval(2)
+    while proc.isRunning && Date() < grace {
+      Thread.sleep(forTimeInterval: 0.05)
+    }
+    if proc.isRunning {
+      kill(proc.processIdentifier, SIGKILL)
+    }
+  }
   proc.waitUntilExit()
-  let outData = outPipe.fileHandleForReading.readDataToEndOfFile()
-  let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
+  let joinDeadline = Date().addingTimeInterval(2)
+  while Date() < joinDeadline && (!outThread.isFinished || !errThread.isFinished) {
+    Thread.sleep(forTimeInterval: 0.02)
+  }
   let code: Int32 = proc.terminationReason == .exit ? proc.terminationStatus : 1
   return ToolResult(
     launched: true,
-    exitCode: code,
-    stdout: String(data: outData, encoding: .utf8) ?? "",
-    stderr: String(data: errData, encoding: .utf8) ?? ""
+    exitCode: timedOut ? 1 : code,
+    stdout: String(data: outBox.snapshot(), encoding: .utf8) ?? "",
+    stderr: String(data: errBox.snapshot(), encoding: .utf8) ?? "",
+    timedOut: timedOut
   )
 }
 
@@ -84,7 +135,7 @@ func runHelperExecutable(_ helper: String, _ args: [String]) -> ToolResult {
   } else {
     candidate = standardizedAbsolute(helper)
   }
-  guard FileManager.default.isExecutableFile(atPath: candidate) else {
+  guard isExecutableRegularFile(candidate) else {
     return ToolResult(launched: false, exitCode: 1, stdout: "", stderr: "")
   }
   return runExecutable(candidate, args)
@@ -98,7 +149,7 @@ struct DefaultsRead {
 
 func readDefaults() -> DefaultsRead {
   let r = runTool("defaults", ["read", "com.apple.HIToolbox", "AppleFnUsageType"])
-  return DefaultsRead(launched: r.launched, exitCode: r.exitCode, text: trimmed(r.stdout))
+  return DefaultsRead(launched: r.launched && !r.timedOut, exitCode: r.exitCode, text: trimmed(r.stdout))
 }
 
 /// Значение для сравнения в опросах: код != 0 — ключа нет, мусор — мимо.
@@ -139,6 +190,9 @@ func runHelperSet(_ helper: String, _ value: Int) throws {
   guard r.launched else {
     throw lcError("helper \(helper) failed to launch while setting AppleFnUsageType=\(value)")
   }
+  guard !r.timedOut else {
+    throw lcError("helper timed out while setting AppleFnUsageType=\(value)")
+  }
   guard r.exitCode == 0 else {
     let detail = trimmed(r.stderr)
     throw lcError("helper failed to set AppleFnUsageType=\(value)" + (detail.isEmpty ? "" : ": \(detail)"))
@@ -162,8 +216,8 @@ struct PrintResult {
 func launchctlPrint(_ ctx: LifecycleContext) -> PrintResult {
   let r = runTool("launchctl", ["print", serviceDomain(ctx)])
   return PrintResult(
-    launched: r.launched,
-    loaded: r.launched && r.exitCode == 0,
+    launched: r.launched && !r.timedOut,
+    loaded: r.launched && !r.timedOut && r.exitCode == 0,
     hasPid: r.stdout.contains("pid =")
   )
 }
