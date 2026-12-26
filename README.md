@@ -65,7 +65,7 @@ Detailed guides are in the [FnTap wiki](https://github.com/nysalabs/fntap/wiki):
 
 ## По-русски
 
-FnTap убирает широкую плашку переключения раскладки по клавише Globe (🌐) и
+FnTap убирает плашку переключения раскладки по Globe (🌐) на macOS и
 переключает раскладку по одному тапу. Первый набранный символ остаётся в новой
 раскладке. Сочетания Fn+E, Fn+Delete, стрелки, F-клавиши и диктовка по двойному
 тапу работают как обычно.
@@ -77,8 +77,9 @@ brew install nysalabs/tap/fntap
 fntap start
 ```
 
-Агент не просит Accessibility и Input Monitoring, не перехватывает нажатия и не
-ходит в сеть. `fntap stop` возвращает прежнюю настройку и останавливает агента.
+Работает без Accessibility и Input Monitoring: агент не перехватывает нажатия
+и не ходит в сеть. `fntap stop` возвращает прежнюю настройку и останавливает
+агента.
 Полное руководство: [убрать плашку Globe на macOS](https://github.com/nysalabs/fntap/wiki/Russian).
 
 ## Limitations
