@@ -1,6 +1,14 @@
-English | [Русский](README.ru.md)
+English 🇬🇧 | [Русский 🇷🇺](README.ru.md)
 
 # FnTap
+
+[![latest release](https://img.shields.io/github/v/release/nysalabs/fntap?style=flat-square&label=release)](https://github.com/nysalabs/fntap/releases/latest)
+[![MIT license](https://img.shields.io/github/license/nysalabs/fntap?style=flat-square&label=license)](LICENSE)
+[![downloads](https://img.shields.io/github/downloads/nysalabs/fntap/total?style=flat-square&label=downloads)](https://github.com/nysalabs/fntap/releases)
+[![macOS 13+ and universal](https://img.shields.io/badge/macOS%2013%2B-universal-000000?style=flat-square&logo=apple&logoColor=white)](#limitations)
+[![Homebrew tap](https://img.shields.io/badge/Homebrew-nysalabs%2Ftap-FBB040?style=flat-square&logo=homebrew&logoColor=white)](#install)
+[![Accessibility and Input Monitoring not needed](https://img.shields.io/badge/Accessibility%20%26%20Input%20Monitoring-not%20needed-success?style=flat-square)](#limitations)
+[![no network requests](https://img.shields.io/badge/network-no%20requests-success?style=flat-square)](#limitations)
 
 Switch macOS keyboard layouts with one tap of the Globe (🌐 / fn) key. No wide
 input-source popup, no HUD, no delay, and the first typed character stays in the
@@ -11,10 +19,14 @@ text, changes the layout a moment late, or leaves the first letters of a word in
 the old layout. The agent listens to the Fn key passively and selects the next
 enabled layout through the public macOS Text Input Sources API.
 
-- Fn+E, Fn+Delete, Fn+arrow keys, Fn+F-keys and any combination with another
-  key or a modifier keep working as system shortcuts.
-- Double-tap dictation keeps working: a second clean tap within 0.40 seconds
-  returns to the previous layout, and macOS starts dictation as usual.
+## Tap rules
+
+| Gesture | What happens |
+|---|---|
+| One clean tap of 🌐 | Switches to the next enabled keyboard layout: no popup, no HUD, the first typed character stays in the new layout. |
+| A second clean tap within 0.40 seconds | Returns to the layout you had before the first tap; macOS starts dictation as usual. |
+| Hold 🌐 longer than 0.65 seconds, press another key, use a modifier, or click | Left to macOS: Fn+E, Fn+Delete, Fn+arrows and Fn+F-keys keep working as system shortcuts. |
+
 - No Accessibility or Input Monitoring permission. FnTap does not capture or
   suppress keyboard events, never reads typed text, and makes no network
   requests.
@@ -66,6 +78,15 @@ Detailed guides are in the [FnTap wiki](https://github.com/nysalabs/fntap/wiki):
   how FnTap compares with QuietGlobe and Globe Switcher.
 - [Building from source](https://github.com/nysalabs/fntap/wiki/Building):
   `build.sh`, tests, release script.
+
+## How it compares
+
+- **QuietGlobe** uses an active event tap and asks for Accessibility permission;
+  it intercepts 🌐 on key-down, which breaks shortcuts such as Fn+E. FnTap
+  listens passively and asks for no Accessibility or Input Monitoring permission.
+- **Globe Switcher** also avoids permissions, but calls private APIs at runtime.
+  FnTap's running agent uses only public APIs; the one private call in the
+  project lives in a small helper that only `fntap start` and `fntap stop` run.
 
 ## Limitations
 
