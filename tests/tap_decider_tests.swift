@@ -1,4 +1,4 @@
-// Юнит-тесты TapDecider: TD-1…TD-8. Время инжектируется числами, без sleep.
+// Юнит-тесты TapDecider: TD-1…TD-10. Время инжектируется числами, без sleep.
 import Foundation
 
 var failures: [String: [String]] = [:]

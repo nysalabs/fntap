@@ -1,5 +1,5 @@
 #!/bin/bash
-# Целевые тесты FnTap: юнит TapDecider (TD-1…TD-8), CLI (C1…C5),
+# Целевые тесты FnTap: юнит TapDecider (TD-1…TD-10), CLI (C1…C5),
 # статика (ST-1…ST-3) и сборка (IT-1). Печатает по строке на кейс и итог
 # ok=N err=M; код ненулевой при ошибке.
 set -uo pipefail

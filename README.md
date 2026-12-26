@@ -56,8 +56,8 @@ The agent log is at `~/Library/Logs/FnTap/agent.log`.
   a modifier while holding 🌐 are left alone. FnTap does not switch layouts
   for them.
 - Holding 🌐 longer than 0.65 seconds is not a tap. Caps Lock does not cancel
-  a tap. Any other key, mouse click or modifier (⌘ ⌥ ⌃ ⇧) during the hold
-  cancels the tap, whether it was held before 🌐 or pressed after it.
+  a tap. A modifier (⌘ ⌥ ⌃ ⇧) held before 🌐 or pressed during the hold
+  cancels the tap, as do another key or a mouse click pressed during the hold.
 - Only enabled keyboard layouts are cycled; input methods and palettes are
   ignored.
 
