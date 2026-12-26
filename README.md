@@ -28,6 +28,10 @@ fntap start
 fntap --check
 ```
 
+The formula installs the `fntap` binary into `bin` and the `fntap-fnusage`
+helper into `libexec` from a published release archive; no compiler is needed.
+On Homebrew 7, run `brew trust nysalabs/tap` before `brew install`.
+
 `fntap start` saves your current Globe setting once, sets it to
 `3 (Start Dictation - Press 🌐 Twice)` and loads a LaunchAgent. `fntap --check`
 prints `ready: yes` when everything is set up. Requirements: macOS 13+,
